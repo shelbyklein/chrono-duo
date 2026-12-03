@@ -11,8 +11,82 @@ struct EBCheckerBackground: View {
     }
 }
 
+/// Skinny pixel-art Chrono utility strip (`Menu`, `Run`, `Pause`, `FF`, `⇅` Swap, `•••`).
+struct DeckUtilityBar: View {
+    let compact: Bool
+    let isAutoRun: Bool
+    let isFastForward: Bool
+    let topPad: CGFloat
+    let bottomPad: CGFloat
+    let onPulseButton: (CTButton) -> Void
+    let onToggleAutoRun: () -> Void
+    let onToggleFastForward: () -> Void
+    let onSwapScreens: () -> Void
+    let onOpenMenu: () -> Void
+
+    init(
+        compact: Bool,
+        isAutoRun: Bool,
+        isFastForward: Bool,
+        topPad: CGFloat = 6,
+        bottomPad: CGFloat = 6,
+        onPulseButton: @escaping (CTButton) -> Void,
+        onToggleAutoRun: @escaping () -> Void,
+        onToggleFastForward: @escaping () -> Void,
+        onSwapScreens: @escaping () -> Void,
+        onOpenMenu: @escaping () -> Void
+    ) {
+        self.compact = compact
+        self.isAutoRun = isAutoRun
+        self.isFastForward = isFastForward
+        self.topPad = topPad
+        self.bottomPad = bottomPad
+        self.onPulseButton = onPulseButton
+        self.onToggleAutoRun = onToggleAutoRun
+        self.onToggleFastForward = onToggleFastForward
+        self.onSwapScreens = onSwapScreens
+        self.onOpenMenu = onOpenMenu
+    }
+
+    var body: some View {
+        let pillPx: CGFloat = compact ? 1.25 : 1.333
+        HStack(spacing: compact ? 5 : 7) {
+            DeckPillButton("Menu", icon: .menu, active: false, pixelSize: pillPx) {
+                onPulseButton(.X)
+            }
+            DeckPillButton("Run", icon: .run, active: isAutoRun, pixelSize: pillPx) {
+                onToggleAutoRun()
+            }
+            if !compact {
+                DeckPillButton("Pause", icon: .game, active: false, pixelSize: pillPx) {
+                    onPulseButton(.start)
+                }
+            }
+            DeckPillButton("FF", icon: .ff, active: isFastForward, pixelSize: pillPx) {
+                onToggleFastForward()
+            }
+            .frame(width: compact ? 56 : 68)
+
+            EBIconButton(icon: .swap, accessibilityLabel: "Swap Game and Menu", pixelSize: pillPx) {
+                onSwapScreens()
+            }
+            .frame(width: compact ? 34 : 40)
+
+            EBIconButton(icon: .more, accessibilityLabel: "Options", pixelSize: pillPx) {
+                onOpenMenu()
+            }
+            .frame(width: compact ? 34 : 40)
+        }
+        .frame(height: compact ? 28 : 34)
+        .padding(.horizontal, compact ? 10 : 14)
+        .padding(.top, topPad)
+        .padding(.bottom, bottomPad)
+        .background(EBCheckerBackground())
+    }
+}
+
 /// Dedicated bottom pixelated Chrono touch control deck:
-/// - Top utility row: `Menu`, `Run` (toggle), `Bike` (non-compact), `FF` (toggle), `⇅` Swap, and `•••`.
+/// - Optional top utility row (`showUtilityBar`): `Menu`, `Run` (toggle), `Pause` (non-compact), `FF` (toggle), `⇅` Swap, and `•••`.
 /// - Main row:
 ///   - In **Hybrid** mode (`showStick == true`): pixelated floating-origin analog thumbstick in the bottom-left area,
 ///     and pixelated `Back` + Chrono gold-framed `Talk / OK` on the right.
@@ -20,6 +94,7 @@ struct EBCheckerBackground: View {
 struct TouchControlDeck: View {
     let compact: Bool
     let showStick: Bool
+    let showUtilityBar: Bool
     let isAutoRun: Bool
     let isFastForward: Bool
     let onHoldButton: (CTButton, Bool) -> Void
@@ -29,38 +104,66 @@ struct TouchControlDeck: View {
     let onSwapScreens: () -> Void
     let onOpenMenu: () -> Void
 
+    init(
+        compact: Bool,
+        showStick: Bool,
+        showUtilityBar: Bool = true,
+        isAutoRun: Bool,
+        isFastForward: Bool,
+        onHoldButton: @escaping (CTButton, Bool) -> Void,
+        onPulseButton: @escaping (CTButton) -> Void,
+        onToggleAutoRun: @escaping () -> Void,
+        onToggleFastForward: @escaping () -> Void,
+        onSwapScreens: @escaping () -> Void,
+        onOpenMenu: @escaping () -> Void
+    ) {
+        self.compact = compact
+        self.showStick = showStick
+        self.showUtilityBar = showUtilityBar
+        self.isAutoRun = isAutoRun
+        self.isFastForward = isFastForward
+        self.onHoldButton = onHoldButton
+        self.onPulseButton = onPulseButton
+        self.onToggleAutoRun = onToggleAutoRun
+        self.onToggleFastForward = onToggleFastForward
+        self.onSwapScreens = onSwapScreens
+        self.onOpenMenu = onOpenMenu
+    }
+
     var body: some View {
         let pillPx: CGFloat = compact ? 1.25 : 1.333
         VStack(spacing: compact ? 5 : 7) {
-            // Pixel-art Chrono utility window buttons along the top of the deck
-            HStack(spacing: compact ? 5 : 7) {
-                DeckPillButton("Menu", icon: .menu, active: false, pixelSize: pillPx) {
-                    onPulseButton(.X)
-                }
-                DeckPillButton("Run", icon: .run, active: isAutoRun, pixelSize: pillPx) {
-                    onToggleAutoRun()
-                }
-                if !compact {
-                    DeckPillButton("Pause", icon: .game, active: false, pixelSize: pillPx) {
-                        onPulseButton(.start)
+            if showUtilityBar {
+                // Pixel-art Chrono utility window buttons along the top of the deck
+                HStack(spacing: compact ? 5 : 7) {
+                    DeckPillButton("Menu", icon: .menu, active: false, pixelSize: pillPx) {
+                        onPulseButton(.X)
                     }
-                }
-                DeckPillButton("FF", icon: .ff, active: isFastForward, pixelSize: pillPx) {
-                    onToggleFastForward()
-                }
-                .frame(width: compact ? 56 : 68)
+                    DeckPillButton("Run", icon: .run, active: isAutoRun, pixelSize: pillPx) {
+                        onToggleAutoRun()
+                    }
+                    if !compact {
+                        DeckPillButton("Pause", icon: .game, active: false, pixelSize: pillPx) {
+                            onPulseButton(.start)
+                        }
+                    }
+                    DeckPillButton("FF", icon: .ff, active: isFastForward, pixelSize: pillPx) {
+                        onToggleFastForward()
+                    }
+                    .frame(width: compact ? 56 : 68)
 
-                EBIconButton(icon: .swap, accessibilityLabel: "Swap Game and Menu", pixelSize: pillPx) {
-                    onSwapScreens()
-                }
-                .frame(width: compact ? 34 : 40)
+                    EBIconButton(icon: .swap, accessibilityLabel: "Swap Game and Menu", pixelSize: pillPx) {
+                        onSwapScreens()
+                    }
+                    .frame(width: compact ? 34 : 40)
 
-                EBIconButton(icon: .more, accessibilityLabel: "Options", pixelSize: pillPx) {
-                    onOpenMenu()
+                    EBIconButton(icon: .more, accessibilityLabel: "Options", pixelSize: pillPx) {
+                        onOpenMenu()
+                    }
+                    .frame(width: compact ? 34 : 40)
                 }
-                .frame(width: compact ? 34 : 40)
+                .frame(height: compact ? 28 : 34)
             }
-            .frame(height: compact ? 28 : 34)
 
             // Main thumb row — generous 38% bottom-left floating stick zone + crisp Back & Talk / OK pads
             GeometryReader { geo in

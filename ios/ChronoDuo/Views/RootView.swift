@@ -234,10 +234,38 @@ struct RootView: View {
     }
 
     @ViewBuilder
-    private func deckView(compact: Bool) -> some View {
+    private func deckUtilityBar(compact: Bool, topPad: CGFloat = 6, bottomPad: CGFloat = 5) -> some View {
+        DeckUtilityBar(
+            compact: compact,
+            isAutoRun: session.autoRun,
+            isFastForward: session.isFastForward,
+            topPad: topPad,
+            bottomPad: bottomPad,
+            onPulseButton: { btn in
+                session.gamepad.pulseButton(btn)
+            },
+            onToggleAutoRun: {
+                session.toggleAutoRun()
+            },
+            onToggleFastForward: {
+                session.toggleFastForward()
+            },
+            onSwapScreens: {
+                session.swapScreens.toggle()
+                session.noteInputActivity()
+            },
+            onOpenMenu: {
+                session.presentQuickMenu = true
+            }
+        )
+    }
+
+    @ViewBuilder
+    private func deckView(compact: Bool, showUtilityBar: Bool = true) -> some View {
         TouchControlDeck(
             compact: compact,
             showStick: session.controlMode == .hybrid,
+            showUtilityBar: showUtilityBar,
             isAutoRun: session.autoRun,
             isFastForward: session.isFastForward,
             onHoldButton: { btn, down in
@@ -265,22 +293,28 @@ struct RootView: View {
     @ViewBuilder
     private func bottomPaneContainer(size: CGSize, compact: Bool, topPad: CGFloat = 0) -> some View {
         if showBottomTouchDeck {
-            let deckH = compact
+            let barTop = max(4, topPad + 2)
+            let barBottom: CGFloat = compact ? 4 : 5
+            let barH = (compact ? 28.0 : 34.0) + barTop + barBottom
+            let fullDeckH = compact
                 ? round(size.height / 3.0)
                 : round(min(188, max(168, size.height * 0.38)))
-            let compH = max(120, size.height - deckH)
+            let padH = max(compact ? 96 : 122, fullDeckH - (compact ? 33 : 41))
+            let compH = max(120, size.height - barH - padH)
 
             VStack(spacing: 0) {
+                deckUtilityBar(compact: compact, topPad: barTop, bottomPad: barBottom)
+                    .frame(width: size.width, height: barH)
+
                 ZStack {
                     CTTheme.bg
                     bottomScreenView
-                        .padding(.top, topPad)
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
                 }
                 .frame(width: size.width, height: compH)
 
-                deckView(compact: compact)
-                    .frame(width: size.width, height: deckH)
+                deckView(compact: compact, showUtilityBar: false)
+                    .frame(width: size.width, height: padH)
             }
             .frame(width: size.width, height: size.height)
         } else {
@@ -352,10 +386,17 @@ struct RootView: View {
 
         let companionColumn = Group {
             if showBottomTouchDeck {
-                let deckH = round(size.height / 3.0)
-                let compH = max(120, size.height - deckH)
+                let barTop = max(6, topInset + 4)
+                let barBottom: CGFloat = 4
+                let barH = 28.0 + barTop + barBottom
+                let fullDeckH = round(size.height / 3.0)
+                let padH = max(96, fullDeckH - 33)
+                let compH = max(120, size.height - barH - padH)
 
                 VStack(spacing: 0) {
+                    deckUtilityBar(compact: true, topPad: barTop, bottomPad: barBottom)
+                        .frame(width: compW, height: barH)
+
                     ZStack {
                         CTTheme.bg
                         bottomScreenView
@@ -363,8 +404,8 @@ struct RootView: View {
                     }
                     .frame(width: compW, height: compH)
 
-                    deckView(compact: true)
-                        .frame(width: compW, height: deckH)
+                    deckView(compact: true, showUtilityBar: false)
+                        .frame(width: compW, height: padH)
                 }
                 .frame(width: compW, height: size.height)
             } else {
@@ -427,20 +468,27 @@ struct RootView: View {
                     deckView(compact: true)
                         .frame(width: size.width, height: deckH)
                 } else {
+                    let barH: CGFloat = 36
+                    let padH = max(96, deckH - 33)
+                    let midCompH = max(120, remainingH - barH - padH)
+
                     topScreenContainer
                         .padding(.top, topInset)
                         .frame(width: size.width, height: topRegionH)
                         .background(Color.black)
+
+                    deckUtilityBar(compact: true, topPad: 4, bottomPad: 4)
+                        .frame(width: size.width, height: barH)
 
                     ZStack {
                         Color(red: 0.05, green: 0.05, blue: 0.08)
                         bottomScreenView
                             .frame(maxWidth: .infinity, maxHeight: .infinity)
                     }
-                    .frame(width: size.width, height: compH)
+                    .frame(width: size.width, height: midCompH)
 
-                    deckView(compact: true)
-                        .frame(width: size.width, height: deckH)
+                    deckView(compact: true, showUtilityBar: false)
+                        .frame(width: size.width, height: padH)
                 }
             }
         } else {
