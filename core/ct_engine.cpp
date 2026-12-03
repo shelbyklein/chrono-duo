@@ -513,6 +513,18 @@ int Engine::techMp(int id) const {
   return rom_[ram::kRomTechMp + (size_t)(id - 1)];
 }
 
+bool Engine::canAutoRunNow() const {
+  if (!snap_.fieldIdle || !snes_ || !snes_->ppu) return false;
+  const bool isOverworld = snap_.location >= 0x1F0 && snap_.location <= 0x1F7;
+  if (isOverworld) return true;
+  const Ppu* ppu = snes_->ppu;
+  const BgLayer& bg2 = ppu->bgLayer[2];
+  // Field dialogue / choice windows enable BG3 with HUD tilemap/tiles instead of map tiles.
+  const bool bg3Hud = ppu->layer[2].mainScreenEnabled &&
+                      (bg2.tilemapAdr != 0x7000 || bg2.tileAdr != 0x5000);
+  return !bg3Hud;
+}
+
 void Engine::playerPos(int& worldX, int& worldY, int& screenX, int& screenY) const {
   if (!snes_) {
     worldX = worldY = 0;

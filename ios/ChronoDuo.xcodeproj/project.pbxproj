@@ -55,6 +55,7 @@
 		2A60C2614875D409C294DAC8 /* EmulatorSession.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EmulatorSession.swift; sourceTree = "<group>"; };
 		2B66DF1DA79F2B3D22F1377C /* CTEngineBridge.mm */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.objcpp; path = CTEngineBridge.mm; sourceTree = "<group>"; };
 		3588D055B50831BD6C9F51DE /* CTPixelArt.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CTPixelArt.swift; sourceTree = "<group>"; };
+		36644988B390A344EFADCB5D /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist; path = Info.plist; sourceTree = "<group>"; };
 		3BD9D633BEA199A861864279 /* cpu.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = cpu.h; sourceTree = "<group>"; };
 		3E504DCBD786B755601DA6CE /* ct_engine.cpp */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.cpp; path = ct_engine.cpp; sourceTree = "<group>"; };
 		404446151791B81A6C78CAFC /* ct_engine.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = ct_engine.h; sourceTree = "<group>"; };
@@ -121,6 +122,7 @@
 			children = (
 				EA67101C55BB8BFDFF0BF656 /* Assets.xcassets */,
 				DE074EAD88A44474433E0A3E /* Bridging-Header.h */,
+				36644988B390A344EFADCB5D /* Info.plist */,
 				BB7745E9050E603FA2CEB0A6 /* PrivacyInfo.xcprivacy */,
 				8C87F4DAF1D135F3AF7B19A1 /* Audio */,
 				4DB3FD30551316D16E6E02A2 /* Bridge */,
@@ -381,20 +383,12 @@
 				CURRENT_PROJECT_VERSION = 1;
 				DEVELOPMENT_TEAM = 9F3MKVW9C5;
 				GCC_OPTIMIZATION_LEVEL = 3;
-				GENERATE_INFOPLIST_FILE = YES;
 				HEADER_SEARCH_PATHS = (
 					"$(inherited)",
 					"$(PROJECT_DIR)/../third_party/lakesnes",
 					"$(PROJECT_DIR)/../core",
 				);
-				INFOPLIST_KEY_CFBundleDisplayName = "Chrono Duo";
-				INFOPLIST_KEY_ITSAppUsesNonExemptEncryption = NO;
-				INFOPLIST_KEY_LSSupportsOpeningDocumentsInPlace = YES;
-				INFOPLIST_KEY_UIFileSharingEnabled = YES;
-				INFOPLIST_KEY_UILaunchScreen_Generation = YES;
-				INFOPLIST_KEY_UIRequiresFullScreen = NO;
-				INFOPLIST_KEY_UIStatusBarHidden = YES;
-				INFOPLIST_KEY_UISupportedInterfaceOrientations = "UIInterfaceOrientationPortrait UIInterfaceOrientationPortraitUpsideDown UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight";
+				INFOPLIST_FILE = ChronoDuo/Info.plist;
 				LD_RUNPATH_SEARCH_PATHS = (
 					"$(inherited)",
 					"@executable_path/Frameworks",
@@ -538,20 +532,12 @@
 				CURRENT_PROJECT_VERSION = 1;
 				DEVELOPMENT_TEAM = 9F3MKVW9C5;
 				ENABLE_DEBUG_DYLIB = NO;
-				GENERATE_INFOPLIST_FILE = YES;
 				HEADER_SEARCH_PATHS = (
 					"$(inherited)",
 					"$(PROJECT_DIR)/../third_party/lakesnes",
 					"$(PROJECT_DIR)/../core",
 				);
-				INFOPLIST_KEY_CFBundleDisplayName = "Chrono Duo";
-				INFOPLIST_KEY_ITSAppUsesNonExemptEncryption = NO;
-				INFOPLIST_KEY_LSSupportsOpeningDocumentsInPlace = YES;
-				INFOPLIST_KEY_UIFileSharingEnabled = YES;
-				INFOPLIST_KEY_UILaunchScreen_Generation = YES;
-				INFOPLIST_KEY_UIRequiresFullScreen = NO;
-				INFOPLIST_KEY_UIStatusBarHidden = YES;
-				INFOPLIST_KEY_UISupportedInterfaceOrientations = "UIInterfaceOrientationPortrait UIInterfaceOrientationPortraitUpsideDown UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight";
+				INFOPLIST_FILE = ChronoDuo/Info.plist;
 				LD_RUNPATH_SEARCH_PATHS = (
 					"$(inherited)",
 					"@executable_path/Frameworks",

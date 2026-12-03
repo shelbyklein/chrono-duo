@@ -24,6 +24,7 @@ struct TouchControlDeck: View {
     let isFastForward: Bool
     let onHoldButton: (CTButton, Bool) -> Void
     let onPulseButton: (CTButton) -> Void
+    let onToggleAutoRun: () -> Void
     let onToggleFastForward: () -> Void
     let onSwapScreens: () -> Void
     let onOpenMenu: () -> Void
@@ -35,6 +36,9 @@ struct TouchControlDeck: View {
             HStack(spacing: compact ? 5 : 7) {
                 DeckPillButton("Menu", icon: .menu, active: false, pixelSize: pillPx) {
                     onPulseButton(.X)
+                }
+                DeckPillButton("Run", icon: .run, active: isAutoRun, pixelSize: pillPx) {
+                    onToggleAutoRun()
                 }
                 if !compact {
                     DeckPillButton("Pause", icon: .game, active: false, pixelSize: pillPx) {
@@ -543,6 +547,7 @@ struct CompactLandscapeRail: View {
     let trailingInset: CGFloat
     let onHoldButton: (CTButton, Bool) -> Void
     let onPulseButton: (CTButton) -> Void
+    let onToggleAutoRun: () -> Void
     let onToggleFastForward: () -> Void
     let onToggleCompanion: () -> Void
     let onOpenMenu: () -> Void
@@ -564,6 +569,11 @@ struct CompactLandscapeRail: View {
                         onPulseButton(.X)
                     }
                     .frame(width: 74)
+
+                    DeckPillButton("Run", icon: .run, active: isAutoRun) {
+                        onToggleAutoRun()
+                    }
+                    .frame(width: 66)
 
                     DeckPillButton("FF", icon: .ff, active: isFastForward) {
                         onToggleFastForward()
@@ -611,8 +621,8 @@ struct CompactLandscapeRail: View {
                             .frame(maxHeight: .infinity)
 
                             HStack(spacing: 5) {
-                                DeckPillButton("Pause", icon: .game, active: false) {
-                                    onPulseButton(.start)
+                                DeckPillButton("Run", icon: .run, active: isAutoRun) {
+                                    onToggleAutoRun()
                                 }
                                 DeckPillButton("FF", icon: .ff, active: isFastForward) {
                                     onToggleFastForward()

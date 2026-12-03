@@ -80,6 +80,13 @@ final class EmulatorSession {
         }
     }
 
+    var autoRun: Bool {
+        didSet {
+            UserDefaults.standard.set(autoRun, forKey: "ChronoAutoRun")
+            bridge.setAutoRun(autoRun)
+        }
+    }
+
     var revealEnemyHP: Bool {
         didSet { UserDefaults.standard.set(revealEnemyHP, forKey: "ChronoRevealEnemyHP") }
     }
@@ -138,6 +145,7 @@ final class EmulatorSession {
         swapScreens = d.bool(forKey: "ChronoSwapScreens")
         fastForwardSpeed = d.object(forKey: "ChronoFFSpeed") as? Int ?? 3
         widescreen = d.object(forKey: "ChronoWidescreen") as? Bool ?? true
+        autoRun = d.bool(forKey: "ChronoAutoRun")
         revealEnemyHP = d.bool(forKey: "ChronoRevealEnemyHP")
         if let t = d.string(forKey: "ChronoCompanionTab"), let tab = CompanionTab(rawValue: t) {
             companionTab = tab   // dev: -ChronoCompanionTab items
@@ -248,6 +256,7 @@ final class EmulatorSession {
         ensureDirectories()
         guard bridge.start(withROMPath: url.path, saveDirectory: savesDir.path) else { return false }
         bridge.setFastForwardSpeed(fastForwardSpeed)
+        bridge.setAutoRun(autoRun)
         appliedExtraColumns = -1
         updateTopExtraColumns()
         if bridge.resumeAvailable() && bridge.resumeSuspended() {
@@ -371,6 +380,12 @@ final class EmulatorSession {
         appliedExtraColumns = extra
         bridge.setTopExtraColumns(extra)
         topWidth = 256 + 2 * extra
+    }
+
+    func toggleAutoRun() {
+        autoRun.toggle()
+        haptics.play(.tick)
+        noteInputActivity()
     }
 
     func toggleFastForward() {

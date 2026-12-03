@@ -238,13 +238,16 @@ struct RootView: View {
         TouchControlDeck(
             compact: compact,
             showStick: session.controlMode == .hybrid,
-            isAutoRun: false,
+            isAutoRun: session.autoRun,
             isFastForward: session.isFastForward,
             onHoldButton: { btn, down in
                 session.gamepad.setButton(btn, down: down)
             },
             onPulseButton: { btn in
                 session.gamepad.pulseButton(btn)
+            },
+            onToggleAutoRun: {
+                session.toggleAutoRun()
             },
             onToggleFastForward: {
                 session.toggleFastForward()
@@ -566,7 +569,7 @@ struct RootView: View {
             CompactLandscapeRail(
                 controllerOnly: controllerOnly,
                 controllerName: session.gamepad.connectedControllerName,
-                isAutoRun: false,
+                isAutoRun: session.autoRun,
                 isFastForward: session.isFastForward,
                 companionOpen: companionVisible,
                 leadingInset: leadingInset,
@@ -576,6 +579,9 @@ struct RootView: View {
                 },
                 onPulseButton: { btn in
                     session.gamepad.pulseButton(btn)
+                },
+                onToggleAutoRun: {
+                    session.toggleAutoRun()
                 },
                 onToggleFastForward: {
                     session.toggleFastForward()
@@ -789,6 +795,8 @@ struct RootView: View {
                     .pickerStyle(.segmented)
 
                     Toggle("Widescreen", isOn: $session.widescreen)
+
+                    Toggle("Permanent Run", isOn: $session.autoRun)
 
                     Toggle("Game on Bottom", isOn: $session.swapScreens)
 

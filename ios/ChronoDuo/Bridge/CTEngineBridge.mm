@@ -164,16 +164,19 @@ NSString *ns(const std::string &s) { return [NSString stringWithUTF8String:s.c_s
     std::atomic<bool> _hasWalkTarget;
     std::atomic<float> _walkTargetNormX, _walkTargetNormY;
     std::atomic<bool> _fastForward;
+    std::atomic<bool> _autoRun;
     std::atomic<int> _topW, _topH, _topExtra;
     std::atomic<uint64_t> _topGen, _snapGen;
     std::atomic<int64_t> _lastMotionMs;
 
-    // Direct touch-to-move navigation state (protected by _engineLock).
+    // Direct touch-to-move navigation and input composition (protected by _engineLock).
     int _walkMode; // 0 = off, 1 = tap-to-walk, 2 = follow-finger
     int _walkTargetWorldX, _walkTargetWorldY;
     int _stuckRefX, _stuckRefY, _stuckFrames;
     float _followScreenX, _followScreenY;
+    bool _userHeld[12];
     bool _navHeld[5]; // up, down, left, right, B (run)
+    bool _sentHeld[12];
 
     std::mutex _vsLock;
     std::condition_variable _vsCv;
@@ -228,11 +231,13 @@ NSString *ns(const std::string &s) { return [NSString stringWithUTF8String:s.c_s
         _walkTargetNormX.store(0.5f);
         _walkTargetNormY.store(0.5f);
         _fastForward.store(false);
+        _autoRun.store(false);
         _walkMode = 0;
         _walkTargetWorldX = _walkTargetWorldY = 0;
         _stuckRefX = _stuckRefY = _stuckFrames = 0;
         _followScreenX = 128.0f;
         _followScreenY = 112.0f;
+        for (int i = 0; i < 12; i++) { _userHeld[i] = false; _sentHeld[i] = false; }
         for (int i = 0; i < 5; i++) _navHeld[i] = false;
         _topW.store(256);
         _topH.store(224);
@@ -352,31 +357,51 @@ NSString *ns(const std::string &s) { return [NSString stringWithUTF8String:s.c_s
     _vsCv.notify_one();
 }
 
+- (void)syncButtonsLocked {
+    if (!_engine) return;
+    bool eff[12];
+    for (int i = 0; i < 12; i++) eff[i] = _userHeld[i];
+    if (_navHeld[0]) eff[ctd::kUp] = true;
+    if (_navHeld[1]) eff[ctd::kDown] = true;
+    if (_navHeld[2]) eff[ctd::kLeft] = true;
+    if (_navHeld[3]) eff[ctd::kRight] = true;
+    if (_navHeld[4]) eff[ctd::kB] = true;
+    const bool moving = eff[ctd::kUp] || eff[ctd::kDown] || eff[ctd::kLeft] || eff[ctd::kRight];
+    if (_autoRun.load(std::memory_order_relaxed) && moving && _engine->canAutoRunNow()) {
+        eff[ctd::kB] = true;
+    }
+    for (int i = 0; i < 12; i++) {
+        if (_sentHeld[i] != eff[i]) {
+            _sentHeld[i] = eff[i];
+            _engine->setButton(i, eff[i]);
+        }
+    }
+}
+
 - (void)setButton:(CTButton)button pressed:(BOOL)pressed {
     if (button < 0 || button >= 12) return;
     std::lock_guard<std::mutex> g(_engineLock);
     if (pressed && (button == CTButtonUp || button == CTButtonDown || button == CTButtonLeft || button == CTButtonRight)) {
         [self clearNavLocked];
     }
-    if (_engine) _engine->setButton(static_cast<int>(button), pressed);
+    _userHeld[static_cast<int>(button)] = pressed;
+    [self syncButtonsLocked];
 }
 
 - (void)releaseAllButtons {
     std::lock_guard<std::mutex> g(_engineLock);
+    for (int i = 0; i < 12; i++) { _userHeld[i] = false; _sentHeld[i] = false; }
     [self clearNavLocked];
     if (_engine) _engine->releaseAll();
 }
 
 - (void)applyNavLockedUp:(bool)up down:(bool)down left:(bool)left right:(bool)right sprint:(bool)sprint {
-    if (!_engine) return;
-    const bool want[5] = {up, down, left, right, sprint};
-    const int btns[5] = {ctd::kUp, ctd::kDown, ctd::kLeft, ctd::kRight, ctd::kB};
-    for (int i = 0; i < 5; i++) {
-        if (_navHeld[i] != want[i]) {
-            _navHeld[i] = want[i];
-            _engine->setButton(btns[i], want[i]);
-        }
-    }
+    _navHeld[0] = up;
+    _navHeld[1] = down;
+    _navHeld[2] = left;
+    _navHeld[3] = right;
+    _navHeld[4] = sprint;
+    [self syncButtonsLocked];
 }
 
 - (void)clearNavLocked {
@@ -520,6 +545,12 @@ NSString *ns(const std::string &s) { return [NSString stringWithUTF8String:s.c_s
 - (void)setFastForwardSpeed:(NSInteger)speed {
     std::lock_guard<std::mutex> g(_engineLock);
     if (_engine) _engine->setFastForwardSpeed(static_cast<int>(speed));
+}
+
+- (void)setAutoRun:(BOOL)enabled {
+    _autoRun.store(enabled, std::memory_order_relaxed);
+    std::lock_guard<std::mutex> g(_engineLock);
+    [self syncButtonsLocked];
 }
 
 - (void)setTopExtraColumns:(NSInteger)extraColumns {
@@ -863,6 +894,7 @@ NSString *ns(const std::string &s) { return [NSString stringWithUTF8String:s.c_s
                 for (int extra = 0; extra < extraFrames && elapsedMs(t0) + hiddenMs + frameMs < 13.5; extra++) {
                     auto h0 = clock::now();
                     [self stepTouchNavLocked];
+                    [self syncButtonsLocked];
                     _engine->runFrame(false);
                     _engine->audio(skipSamples.data(), kFramesPerTick);
                     hiddenMs = hiddenMs * 0.8 + elapsedMs(h0) * 0.2;
@@ -871,6 +903,7 @@ NSString *ns(const std::string &s) { return [NSString stringWithUTF8String:s.c_s
 
             auto f0 = clock::now();
             [self stepTouchNavLocked];
+            [self syncButtonsLocked];
             _engine->runFrame(true);
             frameMs = frameMs * 0.8 + elapsedMs(f0) * 0.2;
 

@@ -102,6 +102,9 @@ struct CompanionView: View {
         case .setWidescreen(let on):
             session.widescreen = on
             session.haptics.play(.tick)
+        case .setAutoRun(let on):
+            session.autoRun = on
+            session.haptics.play(.tick)
         case .setSwapScreens(let swapped):
             session.swapScreens = swapped
             session.haptics.play(.tick)
@@ -123,6 +126,7 @@ struct CompanionView: View {
                                   itemKind: itemKind, techKind: techKind,
                                   revealEnemyHP: session.revealEnemyHP,
                                   widescreen: session.widescreen,
+                                  autoRun: session.autoRun,
                                   controlMode: session.controlMode,
                                   fastForwardSpeed: session.fastForwardSpeed,
                                   swapScreens: session.swapScreens,
@@ -150,6 +154,7 @@ enum HitAction {
     case setFastForwardSpeed(Int)
     case setRevealEnemyHP(Bool)
     case setWidescreen(Bool)
+    case setAutoRun(Bool)
     case setSwapScreens(Bool)
     case openQuickMenu
     case saveSlot(Int)
@@ -241,6 +246,7 @@ private struct CompanionRenderer {
     let techKind: TechKind
     let revealEnemyHP: Bool
     let widescreen: Bool
+    let autoRun: Bool
     let controlMode: ControlMode
     let fastForwardSpeed: Int
     let swapScreens: Bool
@@ -254,7 +260,7 @@ private struct CompanionRenderer {
     private let line = 10
 
     init(width: Int, height: Int, game: CTGameSnapshot?, tab: CompanionTab, selectedMember: Int,
-         itemKind: ItemKind, techKind: TechKind, revealEnemyHP: Bool, widescreen: Bool,
+         itemKind: ItemKind, techKind: TechKind, revealEnemyHP: Bool, widescreen: Bool, autoRun: Bool,
          controlMode: ControlMode, fastForwardSpeed: Int, swapScreens: Bool, stateSlotsUsed: [Bool],
          era: String, scroll: Int, atb: AtbTracker) {
         self.width = width
@@ -266,6 +272,7 @@ private struct CompanionRenderer {
         self.techKind = techKind
         self.revealEnemyHP = revealEnemyHP
         self.widescreen = widescreen
+        self.autoRun = autoRun
         self.controlMode = controlMode
         self.fastForwardSpeed = fastForwardSpeed
         self.swapScreens = swapScreens
@@ -874,6 +881,10 @@ private struct CompanionRenderer {
         optionRow("WIDESCRN", choices: [
             ("ON", widescreen, .setWidescreen(true)),
             ("OFF", !widescreen, .setWidescreen(false)),
+        ])
+        optionRow("AUTO RUN", choices: [
+            ("ON", autoRun, .setAutoRun(true)),
+            ("OFF", !autoRun, .setAutoRun(false)),
         ])
         optionRow("ENEMY HP", choices: [
             ("SHOW", revealEnemyHP, .setRevealEnemyHP(true)),

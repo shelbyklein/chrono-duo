@@ -89,6 +89,7 @@ class Engine {
   // Game state, refreshed after every runFrame.
   const Snapshot& snapshot() const { return snap_; }
   bool fieldIdleNow() const { return snap_.fieldIdle; }
+  bool canAutoRunNow() const;
   void playerPos(int& worldX, int& worldY, int& screenX, int& screenY) const;
   std::string itemName(int id) const;
   std::string techName(int id) const;         // 1-based tech id 1..116

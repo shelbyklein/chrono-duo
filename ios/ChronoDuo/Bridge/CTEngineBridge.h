@@ -143,6 +143,7 @@ typedef void (^CTTopFrameBlock)(const uint32_t *pixels,
 - (void)setFastForwardToggle:(BOOL)enabled;
 - (void)setFastForwardHold:(BOOL)held;
 - (void)setFastForwardSpeed:(NSInteger)speed;
+- (void)setAutoRun:(BOOL)enabled;
 - (void)setTopExtraColumns:(NSInteger)extraColumns;
 - (void)setOverclock:(BOOL)enabled;
 
