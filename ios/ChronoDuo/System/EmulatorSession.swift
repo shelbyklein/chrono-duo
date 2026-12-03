@@ -23,13 +23,26 @@ enum ControlMode: String, CaseIterable, Identifiable {
 }
 
 enum CompanionTab: String, CaseIterable, Identifiable {
-    case party, items, journey
+    case party, items, tech, order, config, save
     var id: String { rawValue }
     var title: String {
         switch self {
         case .party: return "Party"
         case .items: return "Items"
-        case .journey: return "Journey"
+        case .tech: return "Tech"
+        case .order: return "Order"
+        case .config: return "Config"
+        case .save: return "Save"
+        }
+    }
+    var shortTitle: String {
+        switch self {
+        case .party: return "PRTY"
+        case .items: return "ITEM"
+        case .tech: return "TECH"
+        case .order: return "ORDR"
+        case .config: return "CFG"
+        case .save: return "SAVE"
         }
     }
 }
@@ -55,6 +68,8 @@ final class EmulatorSession {
     var topHeight: Int = 224
     var isFastForward = false
     var scene: CTScene = .boot
+    var isFieldIdle = false
+    var walkTarget: CGPoint? = nil
     var game: CTGameSnapshot? = nil
     var companionTab: CompanionTab = .party
     var companionScrollRequest = 0   // +1 / -1 nudges from the controller's right stick
@@ -126,10 +141,10 @@ final class EmulatorSession {
         ensureDirectories()
         #if DEBUG
         if let tabArg = UserDefaults.standard.string(forKey: "ChronoDuoTab")?.lowercased() {
-            switch tabArg {
-            case "items": companionTab = .items
-            case "journey": companionTab = .journey
-            default: companionTab = .party
+            if let t = CompanionTab(rawValue: tabArg) {
+                companionTab = t
+            } else if tabArg == "journey" {
+                companionTab = .save
             }
         }
         #endif
@@ -394,6 +409,16 @@ final class EmulatorSession {
             scene = sc
             // A battle brings the companion's party tab forward (HP and ATB at a glance).
             if sc == .battle { companionTab = .party }
+        }
+        let idle = bridge.isFieldIdle
+        if idle != isFieldIdle { isFieldIdle = idle }
+        if bridge.hasWalkTarget {
+            let pt = CGPoint(x: CGFloat(bridge.walkTargetNormX), y: CGFloat(bridge.walkTargetNormY))
+            if walkTarget == nil || abs(walkTarget!.x - pt.x) > 0.002 || abs(walkTarget!.y - pt.y) > 0.002 {
+                walkTarget = pt
+            }
+        } else if walkTarget != nil {
+            walkTarget = nil
         }
 
         tick += 1

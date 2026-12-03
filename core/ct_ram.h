@@ -18,7 +18,20 @@ constexpr uint32_t kReserve = 0x2983;      // 6 reserve members                 
 constexpr uint32_t kNames = 0x2C23;        // 8 x 6-byte names (+ Epoch)        (verified)
 constexpr uint32_t kGold = 0x2C53;         // 24-bit                            (verified)
 constexpr uint32_t kLocation = 0x0100;     // 16-bit location id                (verified)
+constexpr uint32_t kGameMode = 0x0103;     // 0x03 field, 0x04 field menu, 0x2E world, 0x30 world menu (verified)
 constexpr uint32_t kPlayTime = 0x0400;     // frames, sec, min1, min10, hr1, hr10 (verified)
+
+constexpr uint32_t kTechCounts = 0x2830;     // 7 bytes: learned single-tech count per char (verified)
+constexpr uint32_t kTechSingleMask = 0x2837; // 7 bytes: bit 7 = tech 1 .. bit 0 = tech 8   (verified)
+constexpr uint32_t kTechDualMask = 0x283E;   // 15 bytes: 3 dual techs per char pair        (verified)
+constexpr uint32_t kTechTripleMask = 0x284D; // 15 bytes: bit 7 set if triple tech learned  (verified)
+
+constexpr uint32_t kFieldLeadX = 0x0A02;   // 16-bit lead char world X on interior maps   (verified)
+constexpr uint32_t kFieldLeadY = 0x0A82;   // 16-bit lead char world Y on interior maps   (verified)
+constexpr uint32_t kWorldLeadX = 0x0E04;   // 16-bit lead char world X on overworld maps  (verified)
+constexpr uint32_t kWorldLeadY = 0x0E08;   // 16-bit lead char world Y on overworld maps  (verified)
+constexpr uint32_t kWorldCamX = 0x0020;    // 16-bit camera X on overworld maps           (verified)
+constexpr uint32_t kWorldCamY = 0x0026;    // 16-bit camera Y on overworld maps           (verified)
 
 constexpr uint32_t kBattleFlag = 0x0117;   // bit 0 set in battle               (infoscope)
 constexpr uint32_t kBattleStats = 0x5E30;  // 11 x 0x80: 0-2 party, 3-10 enemies; +0 HP, +2 max HP (infoscope)
@@ -27,7 +40,8 @@ constexpr uint32_t kAtb = 0xAFAB;          // 11 bytes, counts down; < 100 while
 
 // ROM (headerless file offsets).
 constexpr uint32_t kRomItemNames = 0x0C0B5E;   // 11 bytes each: icon + 10 chars (verified)
-constexpr uint32_t kRomTechNames = 0x0C15BA;   // provisional, unused
+constexpr uint32_t kRomTechNames = 0x0C15CF;   // 116 x 11 bytes, 1-based tech ids 1..116 (verified)
+constexpr uint32_t kRomTechMp = 0x0C253C;      // 56 single-tech MP costs (verified)
 constexpr uint32_t kRomFont8 = 0x3F8C60;       // 8x8 2bpp menu font, 256 glyphs indexed by text code (verified)
 
 }  // namespace ctd::ram

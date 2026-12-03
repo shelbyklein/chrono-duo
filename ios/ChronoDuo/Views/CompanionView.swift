@@ -9,8 +9,9 @@ struct CompanionView: View {
 
     @State private var scroll = 0
     @State private var dragStartScroll: Int? = nil
-    @State private var selectedMember = 0      // character id shown in the status page
+    @State private var selectedMember = 0      // character id shown in status / tech
     @State private var itemKind: ItemKind = .use
+    @State private var techKind: TechKind = .single
     @State private var atb = AtbTracker()
 
     var body: some View {
@@ -82,6 +83,33 @@ struct CompanionView: View {
             itemKind = k
             scroll = 0
             session.haptics.play(.tick)
+        case .techKind(let k):
+            techKind = k
+            scroll = 0
+            session.haptics.play(.tick)
+        case .openGameMenu:
+            session.gamepad.pulseButton(.X)
+            session.haptics.play(.click)
+        case .setControlMode(let mode):
+            session.controlMode = mode
+            session.haptics.play(.tick)
+        case .setFastForwardSpeed(let speed):
+            session.fastForwardSpeed = speed
+            session.haptics.play(.tick)
+        case .setRevealEnemyHP(let show):
+            session.revealEnemyHP = show
+            session.haptics.play(.tick)
+        case .setSwapScreens(let swapped):
+            session.swapScreens = swapped
+            session.haptics.play(.tick)
+        case .openQuickMenu:
+            session.presentQuickMenu = true
+            session.haptics.play(.tick)
+        case .saveSlot(let slot):
+            session.saveState(slot)
+        case .loadSlot(let slot):
+            session.loadState(slot)
+            session.haptics.play(.click)
         }
     }
 
@@ -89,7 +117,12 @@ struct CompanionView: View {
         let _ = CTPixelFont.shared.revision
         var r = CompanionRenderer(width: width, height: height, game: session.game,
                                   tab: session.companionTab, selectedMember: selectedMember,
-                                  itemKind: itemKind, revealEnemyHP: session.revealEnemyHP,
+                                  itemKind: itemKind, techKind: techKind,
+                                  revealEnemyHP: session.revealEnemyHP,
+                                  controlMode: session.controlMode,
+                                  fastForwardSpeed: session.fastForwardSpeed,
+                                  swapScreens: session.swapScreens,
+                                  stateSlotsUsed: session.stateSlotsUsed,
                                   era: session.game.map { EraTracker.shared.era(for: $0) } ?? "",
                                   scroll: scroll, atb: atb)
         return r.render()
@@ -98,10 +131,24 @@ struct CompanionView: View {
 
 // MARK: - Hit testing
 
+enum TechKind: String, CaseIterable, Identifiable {
+    case single = "1-TEC", dual = "2-TEC", triple = "3-TEC"
+    var id: String { rawValue }
+}
+
 enum HitAction {
     case tab(CompanionTab)
     case member(Int)
     case itemKind(ItemKind)
+    case techKind(TechKind)
+    case openGameMenu
+    case setControlMode(ControlMode)
+    case setFastForwardSpeed(Int)
+    case setRevealEnemyHP(Bool)
+    case setSwapScreens(Bool)
+    case openQuickMenu
+    case saveSlot(Int)
+    case loadSlot(Int)
 }
 
 struct HitRegion {
@@ -186,7 +233,12 @@ private struct CompanionRenderer {
     let tab: CompanionTab
     let selectedMember: Int
     let itemKind: ItemKind
+    let techKind: TechKind
     let revealEnemyHP: Bool
+    let controlMode: ControlMode
+    let fastForwardSpeed: Int
+    let swapScreens: Bool
+    let stateSlotsUsed: [Bool]
     let era: String
     let scroll: Int
     let atb: AtbTracker
@@ -196,14 +248,21 @@ private struct CompanionRenderer {
     private let line = 10
 
     init(width: Int, height: Int, game: CTGameSnapshot?, tab: CompanionTab, selectedMember: Int,
-         itemKind: ItemKind, revealEnemyHP: Bool, era: String, scroll: Int, atb: AtbTracker) {
+         itemKind: ItemKind, techKind: TechKind, revealEnemyHP: Bool,
+         controlMode: ControlMode, fastForwardSpeed: Int, swapScreens: Bool, stateSlotsUsed: [Bool],
+         era: String, scroll: Int, atb: AtbTracker) {
         self.width = width
         self.height = height
         self.game = game
         self.tab = tab
         self.selectedMember = selectedMember
         self.itemKind = itemKind
+        self.techKind = techKind
         self.revealEnemyHP = revealEnemyHP
+        self.controlMode = controlMode
+        self.fastForwardSpeed = fastForwardSpeed
+        self.swapScreens = swapScreens
+        self.stateSlotsUsed = stateSlotsUsed
         self.era = era
         self.scroll = scroll
         self.atb = atb
@@ -240,8 +299,14 @@ private struct CompanionRenderer {
                 : drawParty(&content, g, hits: &contentHits)
         case .items:
             contentH = drawItems(&content, g, hits: &contentHits)
-        case .journey:
-            contentH = drawJourney(&content, g)
+        case .tech:
+            contentH = drawTech(&content, g, hits: &contentHits)
+        case .order:
+            contentH = drawOrder(&content, g, hits: &contentHits)
+        case .config:
+            contentH = drawConfig(&content, hits: &contentHits)
+        case .save:
+            contentH = drawSave(&content, g, hits: &contentHits)
         }
         let viewH = height - top
         let maxScroll = max(0, contentH - viewH)
@@ -301,12 +366,13 @@ private struct CompanionRenderer {
     private mutating func drawTabs(_ c: inout CTPixelCanvas, y: Int, h: Int) {
         let tabs = CompanionTab.allCases
         let w = width / tabs.count
+        let useShort = w < 60
         for (i, t) in tabs.enumerated() {
             let x = i * w
             let tw = i == tabs.count - 1 ? width - x : w
             let on = t == tab
             c.gameWindow(x, y, tw, h, lit: on)
-            let label = t.title.uppercased()
+            let label = useShort ? t.shortTitle : t.title.uppercased()
             text(&c, label, x + (tw - font.measure(label)) / 2, y + (h - 8) / 2, on ? CTTheme.textWhite : CTTheme.textGrey)
             hits.append(HitRegion(x: x, y: y, w: tw, h: h, action: .tab(t)))
         }
@@ -428,6 +494,9 @@ private struct CompanionRenderer {
             text(&c, "\(m.exp)", x + inset + 5 * 8, y0 + line * expStart)
             text(&c, "NEXT", x + inset, y0 + line * (expStart + 1), CTTheme.textGrey)
             text(&c, "\(m.expNext)", x + inset + 5 * 8, y0 + line * (expStart + 1))
+            let tpLabel = m.techsLearned >= 8 ? "MAX" : "\(m.tpNext)"
+            text(&c, "TP NEXT", statX, y0 + line * (expStart + 1), CTTheme.textGrey)
+            textRight(&c, tpLabel, right: right, y0 + line * (expStart + 1), m.techsLearned >= 8 ? CTTheme.textGold : CTTheme.textWhite)
             return h
         }
 
@@ -572,38 +641,315 @@ private struct CompanionRenderer {
         return tabH + h
     }
 
-    // MARK: Journey
+    // MARK: Tech (1-TEC, 2-TEC, 3-TEC)
 
-    private func drawJourney(_ c: inout CTPixelCanvas, _ g: CTGameSnapshot) -> Int {
+    private func charName(_ id: Int, in g: CTGameSnapshot) -> String {
+        let all = g.party + g.reserve
+        if let m = all.first(where: { $0.characterId == id }) { return m.name }
+        let fallback = ["Crono", "Marle", "Lucca", "Robo", "Frog", "Ayla", "Magus"]
+        return id >= 0 && id < fallback.count ? fallback[id] : "?"
+    }
+
+    private func drawTech(_ c: inout CTPixelCanvas, _ g: CTGameSnapshot, hits: inout [HitRegion]) -> Int {
+        let kinds = TechKind.allCases
+        let tabH = inset + 8 + 5
+        let w = width / kinds.count
+        for (i, k) in kinds.enumerated() {
+            let x = i * w
+            let tw = i == kinds.count - 1 ? width - x : w
+            let on = k == techKind
+            c.gameWindow(x, 0, tw, tabH, lit: on)
+            let label = k.rawValue
+            text(&c, label, x + (tw - font.measure(label)) / 2, (tabH - 8) / 2, on ? CTTheme.textWhite : CTTheme.textGrey)
+            hits.append(HitRegion(x: x, y: 0, w: tw, h: tabH, action: .techKind(k)))
+        }
+        switch techKind {
+        case .single:
+            return tabH + drawSingleTechs(&c, g, top: tabH, hits: &hits)
+        case .dual:
+            return tabH + drawComboTechs(&c, g, top: tabH, techs: g.dualTechs, title: "DOUBLE TECHS")
+        case .triple:
+            return tabH + drawComboTechs(&c, g, top: tabH, techs: g.tripleTechs, title: "TRIPLE TECHS")
+        }
+    }
+
+    private func drawSingleTechs(_ c: inout CTPixelCanvas, _ g: CTGameSnapshot, top: Int, hits: inout [HitRegion]) -> Int {
+        let everyone = g.party + g.reserve
+        let selected = everyone.first(where: { $0.characterId == selectedMember }) ?? g.party.first
+        let twoColumns = width >= 270
+        let leftW = twoColumns ? min(width / 2, max(12 * 8 + inset * 2 + 4, width * 36 / 100)) : width
+        let rowH = inset + line * 2 + 3
+        var y = top
+        for m in everyone {
+            let on = m.characterId == selected?.characterId
+            c.gameWindow(0, y, leftW, rowH, lit: on)
+            let right = leftW - inset
+            let y0 = y + inset - 1
+            text(&c, fit(m.name, 7), inset, y0, on ? CTTheme.textGold : CTTheme.textWhite)
+            textRight(&c, "\(m.techsLearned)/8", right: right, y0, m.techsLearned >= 8 ? CTTheme.textGold : CTTheme.textGrey)
+            text(&c, "MP \(m.mp)/\(m.maxMp)", inset, y0 + line, CTTheme.textGrey)
+            let tpStr = m.techsLearned >= 8 ? "MAX" : "TP \(m.tpNext)"
+            textRight(&c, tpStr, right: right, y0 + line, CTTheme.textGrey)
+            hits.append(HitRegion(x: 0, y: y, w: leftW, h: rowH, action: .member(m.characterId)))
+            y += rowH
+        }
+        guard let sel = selected else { return y - top }
+        let rx = twoColumns ? leftW : 0
+        let ry = twoColumns ? top : y
+        let rw = twoColumns ? width - leftW : width
+        let listRows = max(8, sel.singleTechs.count)
+        let naturalH = inset * 2 + line * (listRows + 1) - 2
+        let rh = max(twoColumns ? (y - top) : 0, naturalH)
+        c.gameWindow(rx, ry, rw, rh, lit: false)
+        let y0 = ry + inset - 1
+        let right = rx + rw - inset
+        text(&c, sel.name, rx + inset, y0, CTTheme.textGold)
+        let nextStr = sel.techsLearned >= 8 ? "ALL LEARNED" : "NEXT \(sel.tpNext) TP"
+        textRight(&c, nextStr, right: right, y0, CTTheme.textGrey)
+        let nameCols = max(8, chars(forWidth: rw) - 6)
+        for (i, t) in sel.singleTechs.enumerated() {
+            let ly = y0 + line * (i + 1)
+            if t.learned {
+                let prefix = t.icon > 0 ? CTPixelFont.icon(t.icon) : " "
+                text(&c, prefix + fit(t.name, nameCols), rx + inset, ly, CTTheme.textWhite)
+                textRight(&c, "\(t.mp) MP", right: right, ly, CTTheme.textGrey)
+            } else {
+                text(&c, " " + fit(t.name.isEmpty ? "----------" : t.name, nameCols), rx + inset, ly, CTTheme.textGrey)
+                textRight(&c, "--", right: right, ly, CTTheme.textGrey)
+            }
+        }
+        return max(y, ry + rh) - top
+    }
+
+    private func drawComboTechs(_ c: inout CTPixelCanvas, _ g: CTGameSnapshot, top: Int,
+                                techs: [CTTechInfo], title: String) -> Int {
+        let activeIds = Set(g.party.map { $0.characterId })
+        let inParty = techs.filter { t in
+            let ids = t.memberIds.map { $0.intValue }
+            return !ids.isEmpty && ids.allSatisfy { activeIds.contains($0) }
+        }
+        let otherLearned = techs.filter { t in
+            guard t.learned else { return false }
+            let ids = t.memberIds.map { $0.intValue }
+            return !ids.allSatisfy { activeIds.contains($0) }
+        }
+        let right = width - inset
+        let cols = chars(forWidth: width)
+
+        // Active party combo techs window
+        let activeRows = max(1, inParty.count) + 1
+        let h1 = inset * 2 + line * activeRows - 2
+        c.gameWindow(0, top, width, h1, lit: false)
+        let y0 = top + inset - 1
+        let learnedActive = inParty.filter { $0.learned }.count
+        text(&c, "ACTIVE PARTY " + title, inset, y0, CTTheme.textGold)
+        textRight(&c, "\(learnedActive)/\(inParty.count)", right: right, y0, CTTheme.textGrey)
+        if inParty.isEmpty {
+            text(&c, "Need more party members", inset, y0 + line, CTTheme.textGrey)
+        } else {
+            for (i, t) in inParty.enumerated() {
+                let ly = y0 + line * (i + 1)
+                let who = t.memberIds.map { charName($0.intValue, in: g) }.joined(separator: "+")
+                let pal = t.learned ? CTTheme.textWhite : CTTheme.textGrey
+                let nm = t.learned ? t.name : "(\(t.name))"
+                text(&c, fit(nm, max(10, cols - who.count - 2)), inset, ly, pal)
+                textRight(&c, who, right: right, ly, t.learned ? CTTheme.textGold : CTTheme.textGrey)
+            }
+        }
+
+        if otherLearned.isEmpty { return h1 }
+
+        // Reserve / other learned combo techs
+        let h2 = inset * 2 + line * (otherLearned.count + 1) - 2
+        c.gameWindow(0, top + h1, width, h2, lit: false)
+        let y2 = top + h1 + inset - 1
+        text(&c, "OTHER LEARNED", inset, y2, CTTheme.textGrey)
+        for (i, t) in otherLearned.enumerated() {
+            let ly = y2 + line * (i + 1)
+            let who = t.memberIds.map { charName($0.intValue, in: g) }.joined(separator: "+")
+            text(&c, fit(t.name, max(10, cols - who.count - 2)), inset, ly, CTTheme.textWhite)
+            textRight(&c, who, right: right, ly, CTTheme.textGrey)
+        }
+        return h1 + h2
+    }
+
+    // MARK: Order (Exchange / Party Lineup)
+
+    private func drawOrder(_ c: inout CTPixelCanvas, _ g: CTGameSnapshot, hits: inout [HitRegion]) -> Int {
+        let twoColumns = width >= 270
+        let leftW = twoColumns ? width / 2 : width
+        let activeRows = max(1, g.party.count) * 2 + 1
+        let reserveRows = max(1, g.reserve.count) * 2 + 1
+        let h1 = inset * 2 + line * activeRows - 2
+        let h2 = inset * 2 + line * reserveRows - 2
+        let boxH = twoColumns ? max(h1, h2) : h1
+
+        // Active party lineup
+        c.gameWindow(0, 0, leftW, boxH, lit: false)
+        let y0 = inset - 1
+        let lRight = leftW - inset
+        text(&c, "ACTIVE PARTY", inset, y0, CTTheme.textGold)
+        for (i, m) in g.party.enumerated() {
+            let ly = y0 + line * (1 + i * 2)
+            let tag = i == 0 ? "1 LEAD " : "\(i + 1) "
+            text(&c, tag + m.name, inset, ly, i == 0 ? CTTheme.textGold : CTTheme.textWhite)
+            textRight(&c, "LV" + num(m.level, 2), right: lRight, ly)
+            text(&c, "HP \(m.hp)/\(m.maxHp)", inset + 16, ly + line, hpPalette(m))
+            textRight(&c, "MP \(m.mp)/\(m.maxMp)", right: lRight, ly + line, CTTheme.textGrey)
+        }
+
+        // Reserve roster
+        let rx = twoColumns ? leftW : 0
+        let ry = twoColumns ? 0 : boxH
+        let rw = twoColumns ? width - leftW : width
+        let rh = twoColumns ? boxH : h2
+        c.gameWindow(rx, ry, rw, rh, lit: false)
+        let ry0 = ry + inset - 1
+        let rRight = rx + rw - inset
+        text(&c, "RESERVE", rx + inset, ry0, CTTheme.textGrey)
+        if g.reserve.isEmpty {
+            text(&c, "No reserve members yet", rx + inset, ry0 + line, CTTheme.textGrey)
+        } else {
+            for (i, m) in g.reserve.enumerated() {
+                let ly = ry0 + line * (1 + i * 2)
+                text(&c, m.name, rx + inset, ly, CTTheme.textWhite)
+                textRight(&c, "LV" + num(m.level, 2), right: rRight, ly)
+                text(&c, "HP \(m.hp)/\(m.maxHp)", rx + inset, ly + line, hpPalette(m))
+                textRight(&c, "MP \(m.mp)/\(m.maxMp)", right: rRight, ly + line, CTTheme.textGrey)
+            }
+        }
+
+        let topBottom = twoColumns ? boxH : (boxH + rh)
+        let btnH = inset + 8 + 7
+        c.gameWindow(0, topBottom, width, btnH, lit: true)
+        let btnLabel = "OPEN IN-GAME MENU (SWITCH / EQUIP)"
+        text(&c, fit(btnLabel, chars(forWidth: width)),
+             max(inset, (width - font.measure(fit(btnLabel, chars(forWidth: width)))) / 2),
+             topBottom + (btnH - 8) / 2, CTTheme.textGold)
+        hits.append(HitRegion(x: 0, y: topBottom, w: width, h: btnH, action: .openGameMenu))
+        return topBottom + btnH
+    }
+
+    // MARK: Config (Interactive Settings)
+
+    private func drawConfig(_ c: inout CTPixelCanvas, hits: inout [HitRegion]) -> Int {
+        let rowH = inset + 8 + 7
+        var y = 0
+
+        func optionRow(_ title: String, choices: [(String, Bool, HitAction)]) {
+            let labelW = min(width * 34 / 100, 12 * 8 + inset * 2)
+            c.gameWindow(0, y, labelW, rowH, lit: false)
+            text(&c, fit(title, chars(forWidth: labelW)), inset, y + (rowH - 8) / 2, CTTheme.textGrey)
+            let remW = width - labelW
+            let bw = remW / max(1, choices.count)
+            for (i, ch) in choices.enumerated() {
+                let bx = labelW + i * bw
+                let cw = i == choices.count - 1 ? width - bx : bw
+                c.gameWindow(bx, y, cw, rowH, lit: ch.1, accent: ch.1)
+                let s = fit(ch.0, chars(forWidth: cw))
+                text(&c, s, bx + (cw - font.measure(s)) / 2, y + (rowH - 8) / 2, ch.1 ? CTTheme.textGold : CTTheme.textWhite)
+                hits.append(HitRegion(x: bx, y: y, w: cw, h: rowH, action: ch.2))
+            }
+            y += rowH
+        }
+
+        optionRow("CONTROLS", choices: [
+            ("HYBRID", controlMode == .hybrid, .setControlMode(.hybrid)),
+            ("TOUCH", controlMode == .touchScreen, .setControlMode(.touchScreen)),
+            ("PAD", controlMode == .touchPad, .setControlMode(.touchPad)),
+        ])
+        optionRow("FAST-FWD", choices: [
+            ("2X", fastForwardSpeed == 2, .setFastForwardSpeed(2)),
+            ("3X", fastForwardSpeed == 3, .setFastForwardSpeed(3)),
+            ("4X", fastForwardSpeed == 4, .setFastForwardSpeed(4)),
+            ("6X", fastForwardSpeed == 6, .setFastForwardSpeed(6)),
+        ])
+        optionRow("ENEMY HP", choices: [
+            ("SHOW", revealEnemyHP, .setRevealEnemyHP(true)),
+            ("HIDE", !revealEnemyHP, .setRevealEnemyHP(false)),
+        ])
+        optionRow("SCREENS", choices: [
+            ("GAME TOP", !swapScreens, .setSwapScreens(false)),
+            ("SWAPPED", swapScreens, .setSwapScreens(true)),
+        ])
+
+        // Bottom row: open full game settings / iOS options sheet
+        let halfW = width / 2
+        c.gameWindow(0, y, halfW, rowH, lit: false)
+        let gLabel = fit("GAME CONFIG (X)", chars(forWidth: halfW))
+        text(&c, gLabel, (halfW - font.measure(gLabel)) / 2, y + (rowH - 8) / 2, CTTheme.textWhite)
+        hits.append(HitRegion(x: 0, y: y, w: halfW, h: rowH, action: .openGameMenu))
+
+        c.gameWindow(halfW, y, width - halfW, rowH, lit: false)
+        let mLabel = fit("ROM / IMPORT / RESET", chars(forWidth: width - halfW))
+        text(&c, mLabel, halfW + (width - halfW - font.measure(mLabel)) / 2, y + (rowH - 8) / 2, CTTheme.textGold)
+        hits.append(HitRegion(x: halfW, y: y, w: width - halfW, h: rowH, action: .openQuickMenu))
+        y += rowH
+        return y
+    }
+
+    // MARK: Save & Journey
+
+    private func drawSave(_ c: inout CTPixelCanvas, _ g: CTGameSnapshot, hits: inout [HitRegion]) -> Int {
+        let rowH = inset + 8 + 7
+        var y = 0
+
+        // Quick save slots 1..3 (interactive right on the companion!)
+        let btnW = min(68, max(44, width * 16 / 100))
+        let infoW = width - btnW * 2
+        for slot in 0..<3 {
+            let used = slot < stateSlotsUsed.count && stateSlotsUsed[slot]
+            c.gameWindow(0, y, infoW, rowH, lit: false)
+            let ly = y + (rowH - 8) / 2
+            text(&c, "QUICK SLOT \(slot + 1)", inset, ly, CTTheme.textWhite)
+            textRight(&c, used ? "SAVED" : "EMPTY", right: infoW - inset, ly, used ? CTTheme.textGold : CTTheme.textGrey)
+
+            c.gameWindow(infoW, y, btnW, rowH, lit: true)
+            let sLbl = "SAVE"
+            text(&c, sLbl, infoW + (btnW - font.measure(sLbl)) / 2, ly, CTTheme.textGold)
+            hits.append(HitRegion(x: infoW, y: y, w: btnW, h: rowH, action: .saveSlot(slot)))
+
+            let lx = infoW + btnW
+            let lw = width - lx
+            c.gameWindow(lx, y, lw, rowH, lit: false)
+            let lLbl = "LOAD"
+            text(&c, lLbl, lx + (lw - font.measure(lLbl)) / 2, ly, used ? CTTheme.textWhite : CTTheme.textGrey)
+            if used {
+                hits.append(HitRegion(x: lx, y: y, w: lw, h: rowH, action: .loadSlot(slot)))
+            }
+            y += rowH
+        }
+
+        // Journey summary + Companions below
         let cols = chars(forWidth: width)
         let right = width - inset
         let locLines = wrap(g.locationName.isEmpty ? "-" : g.locationName, cols)
-        let topRows = 1 + locLines.count + 1 + 3
+        let topRows = 1 + locLines.count + 3
         let h1 = inset * 2 + line * topRows - 2
-        c.gameWindow(0, 0, width, h1, lit: false)
+        c.gameWindow(0, y, width, h1, lit: false)
         var row = 0
-        text(&c, fit(era.isEmpty ? "Somewhere in time" : era, cols), inset, inset - 1 + row * line, CTTheme.textGold)
+        text(&c, fit(era.isEmpty ? "Somewhere in time" : era, cols), inset, y + inset - 1 + row * line, CTTheme.textGold)
         row += 1
         for l in locLines {
-            text(&c, l, inset, inset - 1 + row * line)
+            text(&c, l, inset, y + inset - 1 + row * line)
             row += 1
         }
-        row += 1 // blank separator
-        text(&c, "TIME", inset, inset - 1 + row * line, CTTheme.textGrey)
-        textRight(&c, timeString(g.playSeconds), right: right, inset - 1 + row * line)
+        text(&c, "TIME", inset, y + inset - 1 + row * line, CTTheme.textGrey)
+        textRight(&c, timeString(g.playSeconds), right: right, y + inset - 1 + row * line)
         row += 1
-        text(&c, "GOLD", inset, inset - 1 + row * line, CTTheme.textGrey)
-        textRight(&c, "\(g.gold)G", right: right, inset - 1 + row * line)
+        text(&c, "GOLD", inset, y + inset - 1 + row * line, CTTheme.textGrey)
+        textRight(&c, "\(g.gold)G", right: right, y + inset - 1 + row * line)
         row += 1
-        text(&c, "ITEMS", inset, inset - 1 + row * line, CTTheme.textGrey)
-        textRight(&c, "\(g.items.count)", right: right, inset - 1 + row * line)
+        text(&c, "ITEMS", inset, y + inset - 1 + row * line, CTTheme.textGrey)
+        textRight(&c, "\(g.items.count)", right: right, y + inset - 1 + row * line)
+        y += h1
 
         let everyone = g.party + g.reserve
         let h2 = inset * 2 + line * (everyone.count + 1) - 2
-        c.gameWindow(0, h1, width, h2, lit: false)
-        text(&c, "COMPANIONS", inset, h1 + inset - 1, CTTheme.textGrey)
+        c.gameWindow(0, y, width, h2, lit: false)
+        text(&c, "COMPANIONS", inset, y + inset - 1, CTTheme.textGrey)
         for (i, m) in everyone.enumerated() {
-            let ly = h1 + inset - 1 + line * (i + 1)
+            let ly = y + inset - 1 + line * (i + 1)
             let leftStr = pad(m.name, 6) + "LV" + num(m.level, 2)
             let statsStr = cols >= 50
                 ? "PWR " + num(m.power, 2) + "  MAG " + num(m.magic, 2) + "  SPD " + num(m.speed, 2) + "  ATK " + num(m.attack, 3) + "  DEF " + num(m.defense, 3)
@@ -611,7 +957,7 @@ private struct CompanionRenderer {
             text(&c, leftStr, inset, ly)
             textRight(&c, fit(statsStr, max(0, cols - leftStr.count - 1)), right: right, ly)
         }
-        return h1 + h2
+        return y + h2
     }
 
     private func wrap(_ s: String, _ cols: Int) -> [String] {

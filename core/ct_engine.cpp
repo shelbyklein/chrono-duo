@@ -231,8 +231,49 @@ std::vector<uint8_t> Engine::menuFont() const {
 }
 
 std::string Engine::techName(int id) const {
-  if (rom_.empty() || id <= 0 || id > 0x7F) return {};
-  return decodeText(&rom_[ram::kRomTechNames + (size_t)id * 11 + 1], 10);
+  if (rom_.empty() || id < 1 || id > 116) return {};
+  const uint8_t* p = &rom_[ram::kRomTechNames + (size_t)(id - 1) * 11];
+  int off = (p[0] == 0x2F) ? 1 : 0;
+  return decodeText(p + off, 11 - off);
+}
+
+int Engine::techIcon(int id) const {
+  if (rom_.empty() || id < 1 || id > 116) return 0;
+  uint8_t c = rom_[ram::kRomTechNames + (size_t)(id - 1) * 11];
+  return c == 0x2F ? 0x2F : 0;
+}
+
+int Engine::techMp(int id) const {
+  if (rom_.empty() || id < 1 || id > 56) return 0;
+  return rom_[ram::kRomTechMp + (size_t)(id - 1)];
+}
+
+void Engine::playerPos(int& worldX, int& worldY, int& screenX, int& screenY) const {
+  if (!snes_) {
+    worldX = worldY = 0;
+    screenX = topW_ / 2;
+    screenY = 112;
+    return;
+  }
+  const bool overworld = snap_.location >= 0x1F0 && snap_.location <= 0x1F7;
+  if (overworld) {
+    worldX = ram16(ram::kWorldLeadX);
+    worldY = ram16(ram::kWorldLeadY);
+    int cx = ram16(ram::kWorldCamX);
+    int cy = ram16(ram::kWorldCamY);
+    screenX = std::clamp(worldX - cx, 0, topW_ - 1);
+    screenY = std::clamp(worldY - cy, 0, 223);
+  } else {
+    worldX = ram16(ram::kFieldLeadX);
+    worldY = ram16(ram::kFieldLeadY);
+    int hs = snes_->ppu ? (int)snes_->ppu->bgLayer[0].hScroll : 0;
+    int vs = snes_->ppu ? (int)snes_->ppu->bgLayer[0].vScroll : 0;
+    int sx = (worldX - hs) & 0xFF;
+    int sy = (worldY - vs) & 0xFF;
+    if (sy >= 240) sy -= 256;
+    screenX = std::clamp(sx, 0, topW_ - 1);
+    screenY = std::clamp(sy, 0, 223);
+  }
 }
 
 const char* Engine::locationName(int id) {
@@ -272,6 +313,7 @@ void Engine::readState() {
     m.helmet = r[b + 0x27];
     m.accessory = r[b + 0x2A];
     m.expNext = u16(b + 0x2B);
+    m.tpNext = u16(b + 0x2D);
     m.power = r[b + 0x36];
     m.stamina = r[b + 0x37];
     m.speed = r[b + 0x38];
@@ -281,7 +323,11 @@ void Engine::readState() {
     m.mdef = r[b + 0x3C];
     m.attack = r[b + 0x3D];
     m.defense = r[b + 0x3E];
+    m.techsLearned = r[ram::kTechCounts + i];
+    m.singleTechMask = r[ram::kTechSingleMask + i];
   }
+  std::memcpy(s.dualTechMasks, &r[ram::kTechDualMask], 15);
+  std::memcpy(s.tripleTechMasks, &r[ram::kTechTripleMask], 15);
   s.gold = u24(ram::kGold);
   s.location = u16(ram::kLocation) & 0x1ff;
   s.locationName = locationName(s.location);
@@ -322,10 +368,14 @@ void Engine::readState() {
   }
   s.inGame = s.party[0] >= 0 && s.chars[s.party[0]].maxHp > 0 && s.chars[s.party[0]].maxHp < 10000 &&
              s.chars[s.party[0]].level > 0;
+  const uint8_t mode = r[ram::kGameMode];
+  const bool inMenu = (mode == 0x04 || mode == 0x30);
   if (!s.inGame) s.scene = Scene::Title;
   else if (battle) s.scene = Scene::Battle;
+  else if (inMenu) s.scene = Scene::Menu;
   else if (s.location >= 0x1F0 && s.location <= 0x1F7) s.scene = Scene::WorldMap;
   else s.scene = Scene::Field;
+  s.fieldIdle = s.inGame && !battle && (mode == 0x03 || mode == 0x2E);
 }
 
 // ---------------------------------------------------------------------------

@@ -4,6 +4,7 @@
 #include <atomic>
 #include <chrono>
 #include <condition_variable>
+#include <cmath>
 #include <cstring>
 #include <fstream>
 #include <mutex>
@@ -88,14 +89,27 @@ NSString *ns(const std::string &s) { return [NSString stringWithUTF8String:s.c_s
 
 // MARK: - Snapshot value objects
 
+@interface CTTechInfo ()
+@property (nonatomic, readwrite) NSInteger techId;
+@property (nonatomic, readwrite, copy) NSString *name;
+@property (nonatomic, readwrite) NSInteger icon;
+@property (nonatomic, readwrite) NSInteger mp;
+@property (nonatomic, readwrite) BOOL learned;
+@property (nonatomic, readwrite) NSArray<NSNumber *> *memberIds;
+@end
+@implementation CTTechInfo
+@end
+
 @interface CTMemberInfo ()
 @property (nonatomic, readwrite) NSInteger characterId;
 @property (nonatomic, readwrite, copy) NSString *name;
 @property (nonatomic, readwrite) NSInteger hp, maxHp, mp, maxMp;
-@property (nonatomic, readwrite) NSInteger level, exp, expNext;
+@property (nonatomic, readwrite) NSInteger level, exp, expNext, tpNext;
 @property (nonatomic, readwrite) NSInteger power, stamina, speed, magic, hit, evade, magicDefense, attack, defense;
 @property (nonatomic, readwrite, copy) NSString *weapon, *armor, *helmet, *accessory;
 @property (nonatomic, readwrite) NSInteger weaponIcon, armorIcon, helmetIcon, accessoryIcon;
+@property (nonatomic, readwrite) NSInteger techsLearned;
+@property (nonatomic, readwrite) NSArray<CTTechInfo *> *singleTechs;
 @property (nonatomic, readwrite) NSInteger atb;
 @end
 @implementation CTMemberInfo
@@ -119,10 +133,13 @@ NSString *ns(const std::string &s) { return [NSString stringWithUTF8String:s.c_s
 
 @interface CTGameSnapshot ()
 @property (nonatomic, readwrite) BOOL inGame;
+@property (nonatomic, readwrite) BOOL fieldIdle;
 @property (nonatomic, readwrite) CTScene scene;
 @property (nonatomic, readwrite) NSArray<CTMemberInfo *> *party;
 @property (nonatomic, readwrite) NSArray<CTMemberInfo *> *reserve;
 @property (nonatomic, readwrite) NSArray<CTItemInfo *> *items;
+@property (nonatomic, readwrite) NSArray<CTTechInfo *> *dualTechs;
+@property (nonatomic, readwrite) NSArray<CTTechInfo *> *tripleTechs;
 @property (nonatomic, readwrite) NSArray<CTEnemyInfo *> *enemies;
 @property (nonatomic, readwrite) NSInteger gold;
 @property (nonatomic, readwrite) NSInteger playSeconds;
@@ -143,10 +160,20 @@ NSString *ns(const std::string &s) { return [NSString stringWithUTF8String:s.c_s
     std::atomic<bool> _paused;
     std::atomic<int> _haptic;
     std::atomic<int> _scene;
+    std::atomic<bool> _fieldIdle;
+    std::atomic<bool> _hasWalkTarget;
+    std::atomic<float> _walkTargetNormX, _walkTargetNormY;
     std::atomic<bool> _fastForward;
     std::atomic<int> _topW, _topH;
     std::atomic<uint64_t> _topGen, _snapGen;
     std::atomic<int64_t> _lastMotionMs;
+
+    // Direct touch-to-move navigation state (protected by _engineLock).
+    int _walkMode; // 0 = off, 1 = tap-to-walk, 2 = follow-finger
+    int _walkTargetWorldX, _walkTargetWorldY;
+    int _stuckRefX, _stuckRefY, _stuckFrames;
+    float _followScreenX, _followScreenY;
+    bool _navHeld[5]; // up, down, left, right, B (run)
 
     std::mutex _vsLock;
     std::condition_variable _vsCv;
@@ -163,6 +190,9 @@ NSString *ns(const std::string &s) { return [NSString stringWithUTF8String:s.c_s
     ctd::Snapshot _gameSnap;
     std::vector<std::string> _itemNames;   // id -> name, filled once the ROM is in
     std::vector<int> _itemIcons;           // id -> icon glyph code
+    std::vector<std::string> _techNames;   // 1..116 -> name
+    std::vector<int> _techIcons;           // 1..116 -> icon glyph code
+    std::vector<int> _techMp;              // 1..56 -> single-tech MP cost
     std::vector<uint8_t> _font;
 
     // Haptic event tracking (emulation thread only).
@@ -193,7 +223,17 @@ NSString *ns(const std::string &s) { return [NSString stringWithUTF8String:s.c_s
         _paused.store(false);
         _haptic.store(0);
         _scene.store(0);
+        _fieldIdle.store(false);
+        _hasWalkTarget.store(false);
+        _walkTargetNormX.store(0.5f);
+        _walkTargetNormY.store(0.5f);
         _fastForward.store(false);
+        _walkMode = 0;
+        _walkTargetWorldX = _walkTargetWorldY = 0;
+        _stuckRefX = _stuckRefY = _stuckFrames = 0;
+        _followScreenX = 128.0f;
+        _followScreenY = 112.0f;
+        for (int i = 0; i < 5; i++) _navHeld[i] = false;
         _topW.store(256);
         _topH.store(224);
         _topGen.store(0);
@@ -218,6 +258,10 @@ NSString *ns(const std::string &s) { return [NSString stringWithUTF8String:s.c_s
 - (NSInteger)topHeight { return _topH.load(std::memory_order_relaxed); }
 - (BOOL)isFastForward { return _fastForward.load(std::memory_order_relaxed); }
 - (CTScene)scene { return static_cast<CTScene>(_scene.load(std::memory_order_relaxed)); }
+- (BOOL)isFieldIdle { return _fieldIdle.load(std::memory_order_relaxed); }
+- (BOOL)hasWalkTarget { return _hasWalkTarget.load(std::memory_order_relaxed); }
+- (float)walkTargetNormX { return _walkTargetNormX.load(std::memory_order_relaxed); }
+- (float)walkTargetNormY { return _walkTargetNormY.load(std::memory_order_relaxed); }
 - (uint64_t)topGeneration { return _topGen.load(std::memory_order_acquire); }
 - (uint64_t)snapshotGeneration { return _snapGen.load(std::memory_order_acquire); }
 
@@ -249,6 +293,14 @@ NSString *ns(const std::string &s) { return [NSString stringWithUTF8String:s.c_s
             _itemNames[i] = _engine->itemName(i);
             _itemIcons[i] = _engine->itemIcon(i);
         }
+        _techNames.assign(117, std::string());
+        _techIcons.assign(117, 0);
+        _techMp.assign(57, 0);
+        for (int i = 1; i <= 116; i++) {
+            _techNames[i] = _engine->techName(i);
+            _techIcons[i] = _engine->techIcon(i);
+            if (i <= 56) _techMp[i] = _engine->techMp(i);
+        }
         _font = _engine->menuFont();
         _gameSnap = ctd::Snapshot();
     }
@@ -277,6 +329,7 @@ NSString *ns(const std::string &s) { return [NSString stringWithUTF8String:s.c_s
     _paused.store(paused, std::memory_order_release);
     std::lock_guard<std::mutex> g(_engineLock);
     if (_engine && paused) {
+        [self clearNavLocked];
         _engine->releaseAll();
         _engine->suspend();
     }
@@ -300,12 +353,150 @@ NSString *ns(const std::string &s) { return [NSString stringWithUTF8String:s.c_s
 - (void)setButton:(CTButton)button pressed:(BOOL)pressed {
     if (button < 0 || button >= 12) return;
     std::lock_guard<std::mutex> g(_engineLock);
+    if (pressed && (button == CTButtonUp || button == CTButtonDown || button == CTButtonLeft || button == CTButtonRight)) {
+        [self clearNavLocked];
+    }
     if (_engine) _engine->setButton(static_cast<int>(button), pressed);
 }
 
 - (void)releaseAllButtons {
     std::lock_guard<std::mutex> g(_engineLock);
+    [self clearNavLocked];
     if (_engine) _engine->releaseAll();
+}
+
+- (void)applyNavLockedUp:(bool)up down:(bool)down left:(bool)left right:(bool)right sprint:(bool)sprint {
+    if (!_engine) return;
+    const bool want[5] = {up, down, left, right, sprint};
+    const int btns[5] = {ctd::kUp, ctd::kDown, ctd::kLeft, ctd::kRight, ctd::kB};
+    for (int i = 0; i < 5; i++) {
+        if (_navHeld[i] != want[i]) {
+            _navHeld[i] = want[i];
+            _engine->setButton(btns[i], want[i]);
+        }
+    }
+}
+
+- (void)clearNavLocked {
+    _walkMode = 0;
+    _stuckFrames = 0;
+    _hasWalkTarget.store(false, std::memory_order_relaxed);
+    [self applyNavLockedUp:false down:false left:false right:false sprint:false];
+}
+
+- (void)stepTouchNavLocked {
+    if (!_engine || _walkMode == 0) return;
+
+    if (!_engine->fieldIdleNow()) {
+        if (_walkMode == 1) {
+            [self clearNavLocked];
+        } else {
+            [self applyNavLockedUp:false down:false left:false right:false sprint:false];
+        }
+        return;
+    }
+
+    int wx = 0, wy = 0, sx = 128, sy = 112;
+    _engine->playerPos(wx, wy, sx, sy);
+    int tw = _engine->topW();
+    int th = _engine->topH();
+
+    float dx = 0.0f, dy = 0.0f;
+    bool sprint = false;
+
+    if (_walkMode == 1) {
+        dx = static_cast<float>(_walkTargetWorldX - wx);
+        dy = static_cast<float>(_walkTargetWorldY - wy);
+        float dist = std::hypot(dx, dy);
+
+        float bsx = static_cast<float>(sx) + dx;
+        float bsy = static_cast<float>(sy) + dy;
+        _walkTargetNormX.store(std::clamp(bsx / std::max(1, tw), 0.0f, 1.0f), std::memory_order_relaxed);
+        _walkTargetNormY.store(std::clamp(bsy / std::max(1, th), 0.0f, 1.0f), std::memory_order_relaxed);
+        _hasWalkTarget.store(true, std::memory_order_relaxed);
+
+        if (dist <= 6.0f) {
+            [self clearNavLocked];
+            return;
+        }
+        _stuckFrames++;
+        if (_stuckFrames >= 20) {
+            if (std::abs(wx - _stuckRefX) + std::abs(wy - _stuckRefY) < 2) {
+                [self clearNavLocked];
+                return;
+            }
+            _stuckRefX = wx;
+            _stuckRefY = wy;
+            _stuckFrames = 0;
+        }
+        sprint = dist >= 56.0f;
+    } else if (_walkMode == 2) {
+        dx = _followScreenX - static_cast<float>(sx);
+        dy = _followScreenY - static_cast<float>(sy);
+        float dist = std::hypot(dx, dy);
+        _hasWalkTarget.store(false, std::memory_order_relaxed);
+        if (dist < 12.0f) {
+            [self applyNavLockedUp:false down:false left:false right:false sprint:false];
+            return;
+        }
+        sprint = dist >= 48.0f;
+    }
+
+    float ax = std::fabs(dx);
+    float ay = std::fabs(dy);
+    bool left = false, right = false, up = false, down = false;
+    if (ax > 3.0f && ax > ay * 0.414f) {
+        if (dx < 0) left = true; else right = true;
+    }
+    if (ay > 3.0f && ay > ax * 0.414f) {
+        if (dy < 0) up = true; else down = true;
+    }
+    [self applyNavLockedUp:up down:down left:left right:right sprint:sprint];
+}
+
+- (BOOL)setWalkTargetNormX:(CGFloat)nx y:(CGFloat)ny {
+    std::lock_guard<std::mutex> g(_engineLock);
+    if (!_engine || !_engine->fieldIdleNow()) {
+        [self clearNavLocked];
+        return NO;
+    }
+    int tw = _engine->topW();
+    int th = _engine->topH();
+    float gx = static_cast<float>(std::clamp(nx, 0.0, 1.0)) * tw;
+    float gy = static_cast<float>(std::clamp(ny, 0.0, 1.0)) * th;
+    int wx = 0, wy = 0, sx = 128, sy = 112;
+    _engine->playerPos(wx, wy, sx, sy);
+
+    float dx = gx - static_cast<float>(sx);
+    float dy = gy - static_cast<float>(sy);
+    if (std::hypot(dx, dy) <= 18.0f) {
+        [self clearNavLocked];
+        return NO;
+    }
+    _walkTargetWorldX = wx + static_cast<int>(std::lround(dx));
+    _walkTargetWorldY = wy + static_cast<int>(std::lround(dy));
+    _stuckRefX = wx;
+    _stuckRefY = wy;
+    _stuckFrames = 0;
+    _walkMode = 1;
+    _walkTargetNormX.store(static_cast<float>(std::clamp(nx, 0.0, 1.0)), std::memory_order_relaxed);
+    _walkTargetNormY.store(static_cast<float>(std::clamp(ny, 0.0, 1.0)), std::memory_order_relaxed);
+    _hasWalkTarget.store(true, std::memory_order_relaxed);
+    return YES;
+}
+
+- (void)setFollowFingerNormX:(CGFloat)nx y:(CGFloat)ny {
+    std::lock_guard<std::mutex> g(_engineLock);
+    if (!_engine) return;
+    _followScreenX = static_cast<float>(std::clamp(nx, 0.0, 1.0)) * _engine->topW();
+    _followScreenY = static_cast<float>(std::clamp(ny, 0.0, 1.0)) * _engine->topH();
+    _walkMode = 2;
+    _hasWalkTarget.store(false, std::memory_order_relaxed);
+}
+
+- (void)clearWalkTarget {
+    std::lock_guard<std::mutex> g(_engineLock);
+    [self clearNavLocked];
 }
 
 - (void)toggleFastForward {
@@ -374,7 +565,7 @@ NSString *ns(const std::string &s) { return [NSString stringWithUTF8String:s.c_s
     o.characterId = m.id;
     o.name = ns(m.name);
     o.hp = m.hp; o.maxHp = m.maxHp; o.mp = m.mp; o.maxMp = m.maxMp;
-    o.level = m.level; o.exp = m.exp; o.expNext = m.expNext;
+    o.level = m.level; o.exp = m.exp; o.expNext = m.expNext; o.tpNext = m.tpNext;
     o.power = m.power; o.stamina = m.stamina; o.speed = m.speed; o.magic = m.magic;
     o.hit = m.hit; o.evade = m.evade; o.magicDefense = m.mdef; o.attack = m.attack; o.defense = m.defense;
     auto item = [&](int id) { return (id > 0 && id < (int)_itemNames.size()) ? ns(_itemNames[id]) : @""; };
@@ -387,15 +578,43 @@ NSString *ns(const std::string &s) { return [NSString stringWithUTF8String:s.c_s
     o.armor = item(m.armor);
     o.helmet = item(m.helmet);
     o.accessory = item(m.accessory);
+    o.techsLearned = m.techsLearned;
+    NSMutableArray<CTTechInfo *> *singles = [NSMutableArray arrayWithCapacity:8];
+    if (m.id >= 0 && m.id < 7) {
+        for (int k = 0; k < 8; k++) {
+            int tid = m.id * 8 + k + 1;
+            CTTechInfo *t = [CTTechInfo new];
+            t.techId = tid;
+            t.name = (tid < (int)_techNames.size()) ? ns(_techNames[tid]) : @"";
+            t.icon = (tid < (int)_techIcons.size()) ? _techIcons[tid] : 0;
+            t.mp = (tid < (int)_techMp.size()) ? _techMp[tid] : 0;
+            t.learned = ((m.singleTechMask >> (7 - k)) & 1) != 0;
+            t.memberIds = @[@(m.id)];
+            [singles addObject:t];
+        }
+    }
+    o.singleTechs = singles;
     o.atb = m.atb;
     return o;
 }
 
 - (nullable CTGameSnapshot *)copySnapshot {
+    static const int kDualPairs[15][2] = {
+        {0,1}, {0,2}, {0,3}, {0,4}, {0,5},
+        {1,2}, {1,3}, {1,4}, {1,5},
+        {2,3}, {2,5}, {3,4}, {3,5}, {4,5}, {2,4}
+    };
+    static const int kTripleTrios[15][3] = {
+        {0,1,2}, {0,1,3}, {0,1,4}, {0,1,5}, {0,2,3},
+        {0,2,4}, {0,2,5}, {0,3,4}, {0,3,5}, {0,4,5},
+        {1,2,6}, {2,3,6}, {3,4,5}, {1,2,5}, {1,3,4}
+    };
+
     std::lock_guard<std::mutex> l(_snapLock);
     const ctd::Snapshot &s = _gameSnap;
     CTGameSnapshot *o = [CTGameSnapshot new];
     o.inGame = s.inGame;
+    o.fieldIdle = s.fieldIdle;
     o.scene = static_cast<CTScene>(s.scene);
     NSMutableArray *party = [NSMutableArray array];
     bool inParty[7] = {};
@@ -418,6 +637,33 @@ NSString *ns(const std::string &s) { return [NSString stringWithUTF8String:s.c_s
         i.icon = (it.id > 0 && it.id < (int)_itemIcons.size()) ? _itemIcons[it.id] : 0;
         [items addObject:i];
     }
+    NSMutableArray<CTTechInfo *> *duals = [NSMutableArray arrayWithCapacity:45];
+    for (int p = 0; p < 15; p++) {
+        uint8_t mask = s.dualTechMasks[p];
+        for (int k = 0; k < 3; k++) {
+            int tid = 57 + p * 3 + k;
+            CTTechInfo *t = [CTTechInfo new];
+            t.techId = tid;
+            t.name = (tid < (int)_techNames.size()) ? ns(_techNames[tid]) : @"";
+            t.icon = (tid < (int)_techIcons.size()) ? _techIcons[tid] : 0;
+            t.mp = 0;
+            t.learned = ((mask >> (7 - k)) & 1) != 0;
+            t.memberIds = @[@(kDualPairs[p][0]), @(kDualPairs[p][1])];
+            [duals addObject:t];
+        }
+    }
+    NSMutableArray<CTTechInfo *> *triples = [NSMutableArray arrayWithCapacity:15];
+    for (int p = 0; p < 15; p++) {
+        int tid = 102 + p;
+        CTTechInfo *t = [CTTechInfo new];
+        t.techId = tid;
+        t.name = (tid < (int)_techNames.size()) ? ns(_techNames[tid]) : @"";
+        t.icon = (tid < (int)_techIcons.size()) ? _techIcons[tid] : 0;
+        t.mp = 0;
+        t.learned = ((s.tripleTechMasks[p] >> 7) & 1) != 0;
+        t.memberIds = @[@(kTripleTrios[p][0]), @(kTripleTrios[p][1]), @(kTripleTrios[p][2])];
+        [triples addObject:t];
+    }
     NSMutableArray *enemies = [NSMutableArray array];
     for (const auto &e : s.enemies) {
         CTEnemyInfo *en = [CTEnemyInfo new];
@@ -429,6 +675,8 @@ NSString *ns(const std::string &s) { return [NSString stringWithUTF8String:s.c_s
     o.party = party;
     o.reserve = reserve;
     o.items = items;
+    o.dualTechs = duals;
+    o.tripleTechs = triples;
     o.enemies = enemies;
     o.gold = s.gold;
     o.playSeconds = s.playSeconds;
@@ -454,6 +702,7 @@ NSString *ns(const std::string &s) { return [NSString stringWithUTF8String:s.c_s
 
 - (BOOL)loadStateSlot:(NSInteger)slot {
     std::lock_guard<std::mutex> g(_engineLock);
+    [self clearNavLocked];
     bool ok = _engine && _engine->loadState(static_cast<int>(slot));
     if (ok) _audioRing.clear();
     return ok;
@@ -478,6 +727,7 @@ NSString *ns(const std::string &s) { return [NSString stringWithUTF8String:s.c_s
 
 - (void)resetGame {
     std::lock_guard<std::mutex> g(_engineLock);
+    [self clearNavLocked];
     if (_engine) _engine->reset();
     _audioRing.clear();
 }
@@ -600,6 +850,7 @@ NSString *ns(const std::string &s) { return [NSString stringWithUTF8String:s.c_s
                 const int extraFrames = _engine->fastForwardSpeed() - 1;
                 for (int extra = 0; extra < extraFrames && elapsedMs(t0) + hiddenMs + frameMs < 13.5; extra++) {
                     auto h0 = clock::now();
+                    [self stepTouchNavLocked];
                     _engine->runFrame(false);
                     _engine->audio(skipSamples.data(), kFramesPerTick);
                     hiddenMs = hiddenMs * 0.8 + elapsedMs(h0) * 0.2;
@@ -607,6 +858,7 @@ NSString *ns(const std::string &s) { return [NSString stringWithUTF8String:s.c_s
             }
 
             auto f0 = clock::now();
+            [self stepTouchNavLocked];
             _engine->runFrame(true);
             frameMs = frameMs * 0.8 + elapsedMs(f0) * 0.2;
 
@@ -621,6 +873,7 @@ NSString *ns(const std::string &s) { return [NSString stringWithUTF8String:s.c_s
 
             const ctd::Snapshot &gs = _engine->snapshot();
             _scene.store(static_cast<int>(gs.scene), std::memory_order_relaxed);
+            _fieldIdle.store(gs.fieldIdle, std::memory_order_relaxed);
             [self trackEventsLocked:gs];
             if ((gs.frame & 3) == 0) {   // the companion polls at ~10 Hz; 15 Hz copies are plenty
                 std::lock_guard<std::mutex> sl(_snapLock);

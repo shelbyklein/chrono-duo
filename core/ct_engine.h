@@ -21,10 +21,12 @@ struct Member {
   int id = -1;              // 0 Crono .. 6 Magus
   std::string name;
   int hp = 0, maxHp = 0, mp = 0, maxMp = 0;
-  int level = 0, exp = 0, expNext = 0;
+  int level = 0, exp = 0, expNext = 0, tpNext = 0;
   int power = 0, stamina = 0, speed = 0, magic = 0, hit = 0, evade = 0, mdef = 0;
   int attack = 0, defense = 0;
   int weapon = 0, armor = 0, helmet = 0, accessory = 0;   // item ids
+  int techsLearned = 0;
+  uint8_t singleTechMask = 0;  // bit 7 = tech 1 .. bit 0 = tech 8
   // In battle only: 0..255 ATB fill (-1 unknown).
   int atb = -1;
 };
@@ -41,10 +43,13 @@ enum class Scene { Boot, Title, Field, WorldMap, Battle, Menu, Other };
 
 struct Snapshot {
   bool inGame = false;       // a save is loaded / new game started (party slot 1 set)
+  bool fieldIdle = false;    // player can walk on field or overworld (not in battle/menu/title)
   Scene scene = Scene::Boot;
   int party[3] = {-1, -1, -1};
   int reserve[6] = {-1, -1, -1, -1, -1, -1};
   Member chars[7];
+  uint8_t dualTechMasks[15] = {};
+  uint8_t tripleTechMasks[15] = {};
   int gold = 0;
   int playSeconds = 0;
   int location = -1;
@@ -83,8 +88,12 @@ class Engine {
 
   // Game state, refreshed after every runFrame.
   const Snapshot& snapshot() const { return snap_; }
+  bool fieldIdleNow() const { return snap_.fieldIdle; }
+  void playerPos(int& worldX, int& worldY, int& screenX, int& screenY) const;
   std::string itemName(int id) const;
-  std::string techName(int id) const;
+  std::string techName(int id) const;         // 1-based tech id 1..116
+  int techIcon(int id) const;                 // 0x2F magic star if present, else 0
+  int techMp(int id) const;                   // MP cost for single techs 1..56
   int itemIcon(int id) const;                 // the icon glyph code in front of the item's name (0 none)
   // The game's 8x8 menu font: 256 glyphs x 16 bytes (2bpp), indexed by text code.
   std::vector<uint8_t> menuFont() const;

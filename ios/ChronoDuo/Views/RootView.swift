@@ -605,8 +605,13 @@ struct RootView: View {
         ZStack {
             Color.black
             topScreenView
-            if holdJoystick || session.directTouchEnabled {
+            if holdJoystick || session.controlMode != .controllerOnly {
                 GameTouchSurface(
+                    bridge: session.bridge,
+                    isFieldIdle: session.isFieldIdle,
+                    holdJoystickMode: holdJoystick,
+                    gameAspect: session.topAspectRatio,
+                    walkTarget: session.walkTarget,
                     onHoldButton: { btn, down in
                         session.gamepad.setButton(btn, down: down)
                     },
