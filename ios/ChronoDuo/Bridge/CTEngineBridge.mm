@@ -1,4 +1,5 @@
 #import "CTEngineBridge.h"
+#import <UIKit/UIKit.h>
 
 #include <algorithm>
 #include <atomic>
@@ -276,6 +277,55 @@ NSString *ns(const std::string &s) { return [NSString stringWithUTF8String:s.c_s
     return t > 0 ? static_cast<NSInteger>((nowMs() - t) / 1000) : 0;
 }
 
+- (void)loadBundledSideArtLocked {
+    if (!_engine) return;
+    NSMutableArray<NSURL *> *urls = [NSMutableArray array];
+    NSArray<NSURL *> *sub = [[NSBundle mainBundle] URLsForResourcesWithExtension:@"png" subdirectory:@"WideArt"];
+    if (sub) [urls addObjectsFromArray:sub];
+    NSArray<NSURL *> *root = [[NSBundle mainBundle] URLsForResourcesWithExtension:@"png" subdirectory:nil];
+    if (root) [urls addObjectsFromArray:root];
+
+    CGColorSpaceRef cs = CGColorSpaceCreateDeviceRGB();
+    for (NSURL *url in urls) {
+        NSString *stem = url.URLByDeletingPathExtension.lastPathComponent;
+        if (![stem hasPrefix:@"loc_"]) continue;
+        NSString *hexStr = [stem substringFromIndex:4];
+        unsigned int locId = 0;
+        NSScanner *scanner = [NSScanner scannerWithString:hexStr];
+        if (![scanner scanHexInt:&locId] || !scanner.isAtEnd) continue;
+
+        UIImage *img = [UIImage imageWithContentsOfFile:url.path];
+        CGImageRef cg = img.CGImage;
+        if (!cg) continue;
+        const size_t w = CGImageGetWidth(cg);
+        const size_t h = CGImageGetHeight(cg);
+        if (h != 224 || w < 2 || (w & 1) != 0) continue;
+
+        std::vector<uint8_t> rgba(w * h * 4, 0);
+        CGContextRef ctx = CGBitmapContextCreate(rgba.data(), w, h, 8, w * 4, cs,
+                                                 kCGImageAlphaPremultipliedLast | kCGBitmapByteOrder32Big);
+        if (!ctx) continue;
+        CGContextDrawImage(ctx, CGRectMake(0, 0, w, h), cg);
+        CGContextRelease(ctx);
+
+        const int stripW = static_cast<int>(w / 2);
+        std::vector<uint32_t> left(static_cast<size_t>(stripW) * 224u);
+        std::vector<uint32_t> right(static_cast<size_t>(stripW) * 224u);
+        for (size_t y = 0; y < 224; y++) {
+            for (int x = 0; x < stripW; x++) {
+                const size_t lo = (y * w + static_cast<size_t>(x)) * 4u;
+                left[y * static_cast<size_t>(stripW) + static_cast<size_t>(x)] =
+                    (uint32_t(rgba[lo]) << 16) | (uint32_t(rgba[lo + 1]) << 8) | uint32_t(rgba[lo + 2]);
+                const size_t ro = (y * w + static_cast<size_t>(stripW + x)) * 4u;
+                right[y * static_cast<size_t>(stripW) + static_cast<size_t>(x)] =
+                    (uint32_t(rgba[ro]) << 16) | (uint32_t(rgba[ro + 1]) << 8) | uint32_t(rgba[ro + 2]);
+            }
+        }
+        _engine->setLocationSideArt(static_cast<int>(locId), stripW, left.data(), right.data());
+    }
+    CGColorSpaceRelease(cs);
+}
+
 - (BOOL)startWithROMPath:(NSString *)romPath saveDirectory:(NSString *)saveDir {
     if (_running.load(std::memory_order_acquire)) return YES;
     std::ifstream f([romPath fileSystemRepresentation], std::ios::binary);
@@ -291,6 +341,7 @@ NSString *ns(const std::string &s) { return [NSString stringWithUTF8String:s.c_s
         }
         _engine->setFastForwardToggle(_fastForward.load(std::memory_order_relaxed));
         _engine->setWidescreen(_topExtra.load(std::memory_order_relaxed));
+        [self loadBundledSideArtLocked];
         _topW.store(_engine->topW(), std::memory_order_relaxed);
         _topH.store(_engine->topH(), std::memory_order_relaxed);
         std::lock_guard<std::mutex> s(_snapLock);

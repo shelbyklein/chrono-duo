@@ -148,6 +148,17 @@ void Engine::setWidescreen(int extra) {
   if (snes_) snes_->ppu->wideExtra = wideExtra_;
 }
 
+void Engine::setLocationSideArt(int locationId, int stripW,
+                                const uint32_t* leftRgb, const uint32_t* rightRgb) {
+  if (locationId < 0 || stripW <= 0 || !leftRgb || !rightRgb) return;
+  SideArt art;
+  art.stripW = stripW;
+  const size_t n = (size_t)stripW * 224u;
+  art.left.assign(leftRgb, leftRgb + n);
+  art.right.assign(rightRgb, rightRgb + n);
+  sideArt_[locationId] = std::move(art);
+}
+
 static inline int floorDiv8(int v) {
   return v >= 0 ? (v >> 3) : -(((-v) + 7) >> 3);
 }
@@ -202,6 +213,33 @@ static int scoreInteriorOrigin(const Ppu* ppu, const uint8_t* r, int layer,
     }
   }
   return mism;
+}
+
+static bool interiorColHasTiles(const uint8_t* r, int maskY, int mx) {
+  for (int my = 0; my <= maskY; my++) {
+    const uint32_t idx = ((uint32_t)my << 8) | (uint32_t)mx;
+    for (int l = 0; l < 2; l++) {
+      const int mid = (l == 0)
+          ? (r[0x3000 + idx] | ((r[0x30C0 + idx] & 1) << 8))
+          : (r[0x3040 + idx] | (((r[0x30C0 + idx] >> 1) & 1) << 8));
+      if (mid == 0) continue;
+      for (int k = 0; k < 8; k += 2) {
+        const uint16_t tw = r[0xB000 + (uint32_t)mid * 8u + (uint32_t)k] |
+                            (r[0xB000 + (uint32_t)mid * 8u + (uint32_t)k + 1] << 8);
+        if ((tw & 0x3ff) != 0) return true;
+      }
+    }
+  }
+  return false;
+}
+
+static int findInteriorRightEdgeMx(const uint8_t* r, int maskX, int maskY) {
+  if (!interiorColHasTiles(r, maskY, 0)) return maskX;
+  if (interiorColHasTiles(r, maskY, maskX)) return maskX;
+  for (int mx = maskX - 1; mx >= 15; mx--) {
+    if (interiorColHasTiles(r, maskY, mx)) return mx;
+  }
+  return maskX;
 }
 
 void Engine::frameStartCallback(void* user) {
@@ -365,6 +403,17 @@ void Engine::onFrameStart() {
     next.layer[l].latchedV = bl.vScroll;
     next.layer[l].maskX = maskX;
     next.layer[l].maskY = maskY;
+    if (l == 0) {
+      if (sameLoc && prev.mode == WideLayer::Interior && prev.maskX == maskX && prev.maskY == maskY) {
+        next.layer[0].rightEdgeMx = prev.rightEdgeMx;
+      } else {
+        next.layer[0].rightEdgeMx = findInteriorRightEdgeMx(r, maskX, maskY);
+      }
+    } else if (lockedToBg0) {
+      next.layer[l].rightEdgeMx = next.layer[0].rightEdgeMx;
+    } else {
+      next.layer[l].rightEdgeMx = maskX;
+    }
   }
 
   wideFrame_ = next;
@@ -424,6 +473,46 @@ void Engine::runFrame(bool shown) {
     for (int y = 0; y < 224; y++)
       std::memcpy(&top_[(size_t)y * topW_], &ppu->widePixels[y * PPU_WIDE_W + off],
                   (size_t)topW_ * sizeof(uint32_t));
+
+    // Composite optional location-keyed SNES side-art strips into clipped narrow-room margins,
+    // scaled by live SNES PPU brightness so fades and flashes match the room seamlessly.
+    if (wideExtra_ > 0 && wideFrame_.active && !ppu->forcedBlank && ppu->brightness > 0 &&
+        wideFrame_.layer[0].mode == WideLayer::Interior) {
+      auto it = sideArt_.find(wideFrame_.prevLocation);
+      if (it != sideArt_.end()) {
+        const SideArt& art = it->second;
+        const WideLayer& wl0 = wideFrame_.layer[0];
+        const int baseX = wl0.worldX;
+        const int maxPxX = (wl0.rightEdgeMx + 1) * 16;
+        const int bri = ppu->brightness;
+        auto scaleBri = [bri](uint32_t rgb) -> uint32_t {
+          if (bri >= 15) return rgb;
+          uint32_t r = (((rgb >> 16) & 0xff) * (uint32_t)bri) / 15u;
+          uint32_t g = (((rgb >> 8) & 0xff) * (uint32_t)bri) / 15u;
+          uint32_t b = ((rgb & 0xff) * (uint32_t)bri) / 15u;
+          return (r << 16) | (g << 8) | b;
+        };
+        for (int y = 0; y < 224; y++) {
+          uint32_t* row = &top_[(size_t)y * topW_];
+          const uint32_t* lSrc = &art.left[(size_t)y * art.stripW];
+          const uint32_t* rSrc = &art.right[(size_t)y * art.stripW];
+          for (int x = 0; x < wideExtra_; x++) {
+            const int wx = baseX + (x - wideExtra_);
+            if (wx < 0) {
+              const int dist = -1 - wx;
+              if (dist < art.stripW) row[x] = scaleBri(lSrc[art.stripW - 1 - dist]);
+            }
+          }
+          for (int x = wideExtra_ + 256; x < topW_; x++) {
+            const int wx = baseX + (x - wideExtra_);
+            if (wx >= maxPxX) {
+              const int dist = wx - maxPxX;
+              if (dist < art.stripW) row[x] = scaleBri(rSrc[dist]);
+            }
+          }
+        }
+      }
+    }
   }
   readState();
   // The game writes SRAM only when the player saves; check twice a second.

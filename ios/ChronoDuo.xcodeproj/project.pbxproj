@@ -38,6 +38,7 @@
 		A1405F45D3560686F8B5404A /* ct_locations.inc in Resources */ = {isa = PBXBuildFile; fileRef = E305B968914087D9090B94E0 /* ct_locations.inc */; };
 		AD46AD5CFA25CE8909239248 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = EA67101C55BB8BFDFF0BF656 /* Assets.xcassets */; };
 		AEB7F5551FE57F5B4241F7B3 /* GamepadManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7D1BA8735D96AF8A3EC29D34 /* GamepadManager.swift */; };
+		BF790A4B09E6920ED3010F3F /* loc_008.png in Resources */ = {isa = PBXBuildFile; fileRef = CA4C3881000705090D7DA4FE /* loc_008.png */; };
 		DE1399E1ED21DB74B12E0062 /* EmulatorSession.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2A60C2614875D409C294DAC8 /* EmulatorSession.swift */; };
 		DF3F8B832A6485D955D7F9FC /* cart.c in Sources */ = {isa = PBXBuildFile; fileRef = F217100A570C047E3F0BB269 /* cart.c */; settings = {COMPILER_FLAGS = "-O3 -w"; }; };
 		E9098356EEAC821A13DE770B /* HapticEngine.swift in Sources */ = {isa = PBXBuildFile; fileRef = E179227BAA9D2DBE65801F64 /* HapticEngine.swift */; };
@@ -88,6 +89,7 @@
 		BEEA3F8635A9F083A062EB1A /* statehandler.c */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.c; path = statehandler.c; sourceTree = "<group>"; };
 		C0C4C685354BC3325C39CB63 /* apu.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = apu.h; sourceTree = "<group>"; };
 		C881A01D5B4F08BB845772F9 /* ppu.c */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.c; path = ppu.c; sourceTree = "<group>"; };
+		CA4C3881000705090D7DA4FE /* loc_008.png */ = {isa = PBXFileReference; lastKnownFileType = image.png; path = loc_008.png; sourceTree = "<group>"; };
 		CB5AD3E9CCD5C309F6AB5143 /* input.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = input.h; sourceTree = "<group>"; };
 		DE074EAD88A44474433E0A3E /* Bridging-Header.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = "Bridging-Header.h"; sourceTree = "<group>"; };
 		E179227BAA9D2DBE65801F64 /* HapticEngine.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HapticEngine.swift; sourceTree = "<group>"; };
@@ -128,6 +130,7 @@
 				4DB3FD30551316D16E6E02A2 /* Bridge */,
 				5DD6C9236F80F484ABE11CA7 /* Input */,
 				8C5945E217177AAAF42911F3 /* Render */,
+				D2662EF20D96359AA04360F3 /* Resources */,
 				E21AA0781B23CDD9A965AD63 /* System */,
 				2FCEF5D3BCE1AE2A6B20D549 /* Views */,
 			);
@@ -244,6 +247,22 @@
 			path = ../third_party/lakesnes;
 			sourceTree = "<group>";
 		};
+		BE9D6DA47BFA4C0921477F58 /* WideArt */ = {
+			isa = PBXGroup;
+			children = (
+				CA4C3881000705090D7DA4FE /* loc_008.png */,
+			);
+			path = WideArt;
+			sourceTree = "<group>";
+		};
+		D2662EF20D96359AA04360F3 /* Resources */ = {
+			isa = PBXGroup;
+			children = (
+				BE9D6DA47BFA4C0921477F58 /* WideArt */,
+			);
+			path = Resources;
+			sourceTree = "<group>";
+		};
 		E21AA0781B23CDD9A965AD63 /* System */ = {
 			isa = PBXGroup;
 			children = (
@@ -329,6 +348,7 @@
 				AD46AD5CFA25CE8909239248 /* Assets.xcassets in Resources */,
 				7300996739080AB8936E7C0C /* PrivacyInfo.xcprivacy in Resources */,
 				A1405F45D3560686F8B5404A /* ct_locations.inc in Resources */,
+				BF790A4B09E6920ED3010F3F /* loc_008.png in Resources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};

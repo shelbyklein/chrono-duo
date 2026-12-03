@@ -6,6 +6,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <string>
+#include <unordered_map>
 #include <vector>
 
 struct Snes;
@@ -77,6 +78,9 @@ class Engine {
   // Extra columns either side of the 256-pixel picture (0 = original 4:3).
   void setWidescreen(int extraColumns);
   int widescreen() const { return wideExtra_; }
+  // Optional location-keyed SNES-resolution (stripW x 224, 0x00RRGGBB) outpainted side strips
+  // composited into clipped margins of narrow single-screen rooms with live SNES brightness/fades.
+  void setLocationSideArt(int locationId, int stripW, const uint32_t* leftRgb, const uint32_t* rightRgb);
   void setOverclock(bool on);
 
   void runFrame(bool shown = true);
@@ -135,6 +139,12 @@ class Engine {
     int worldX = 0, worldY = 0;      // world pixel coord of screen (0, 0) at frame start
     int latchedH = 0, latchedV = 0;  // PPU hScroll/vScroll at line 1
     int maskX = 0, maskY = 0;        // interior metatile bitmasks
+    int rightEdgeMx = 0;             // rightmost non-empty metatile col for narrow rooms
+  };
+  struct SideArt {
+    int stripW = 0;
+    std::vector<uint32_t> left;      // stripW * 224 (0x00RRGGBB), col stripW-1 touches x=0
+    std::vector<uint32_t> right;     // stripW * 224 (0x00RRGGBB), col 0 touches x=255
   };
   struct WideFrame {
     bool active = false;
@@ -155,6 +165,7 @@ class Engine {
   int wideExtra_ = 0;
   int topW_ = 256;
   WideFrame wideFrame_;
+  std::unordered_map<int, SideArt> sideArt_;
   bool ffHold_ = false, ffToggle_ = false;
   int ffSpeed_ = 3;
   bool held_[kButtonCount] = {};
