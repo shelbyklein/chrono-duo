@@ -28,5 +28,6 @@ constexpr uint32_t kAtb = 0xAFAB;          // 11 bytes, counts down; < 100 while
 // ROM (headerless file offsets).
 constexpr uint32_t kRomItemNames = 0x0C0B5E;   // 11 bytes each: icon + 10 chars (verified)
 constexpr uint32_t kRomTechNames = 0x0C15BA;   // provisional, unused
+constexpr uint32_t kRomFont8 = 0x3F8C60;       // 8x8 2bpp menu font, 256 glyphs indexed by text code (verified)
 
 }  // namespace ctd::ram

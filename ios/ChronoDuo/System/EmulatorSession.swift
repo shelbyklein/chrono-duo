@@ -81,14 +81,6 @@ final class EmulatorSession {
         }
     }
 
-    /// Faster emulated CPU: removes the SNES's battle slowdown.
-    var overclock: Bool {
-        didSet {
-            UserDefaults.standard.set(overclock, forKey: "ChronoOverclock")
-            bridge.setOverclock(overclock)
-        }
-    }
-
     var showTouchPad: Bool { controlMode == .touchPad && !gamepad.hasPhysicalController }
     var directTouchEnabled: Bool { controlMode == .hybrid || controlMode == .touchScreen }
 
@@ -121,8 +113,10 @@ final class EmulatorSession {
         }
         swapScreens = d.bool(forKey: "ChronoSwapScreens")
         fastForwardSpeed = d.object(forKey: "ChronoFFSpeed") as? Int ?? 3
-        overclock = d.object(forKey: "ChronoOverclock") as? Bool ?? true
         revealEnemyHP = d.bool(forKey: "ChronoRevealEnemyHP")
+        if let t = d.string(forKey: "ChronoCompanionTab"), let tab = CompanionTab(rawValue: t) {
+            companionTab = tab   // dev: -ChronoCompanionTab items
+        }
         audio = AudioPlayer(bridge: bridge)
         var activityHook: () -> Void = {}
         gamepad = GamepadManager(bridge: bridge, onInputActivity: { activityHook() })
@@ -220,10 +214,10 @@ final class EmulatorSession {
         ensureDirectories()
         guard bridge.start(withROMPath: url.path, saveDirectory: savesDir.path) else { return false }
         bridge.setFastForwardSpeed(fastForwardSpeed)
-        bridge.setOverclock(overclock)
         if bridge.resumeAvailable() && bridge.resumeSuspended() {
             showBanner("Picked up where you left off.")
         }
+        if let font = bridge.copyFontData() { CTPixelFont.shared.load(from: font) }
         topWidth = bridge.topWidth
         topHeight = bridge.topHeight
         isRunning = true

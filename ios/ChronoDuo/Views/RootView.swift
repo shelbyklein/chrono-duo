@@ -821,12 +821,11 @@ struct RootView: View {
 
                 Section {
                     Stepper("Fast-forward: \(session.fastForwardSpeed)×", value: $session.fastForwardSpeed, in: 2...6)
-                    Toggle("Remove battle slowdown", isOn: $session.overclock)
                     Toggle("Show enemy HP", isOn: $session.revealEnemyHP)
                 } header: {
                     Text("Game")
                 } footer: {
-                    Text("Removing slowdown runs the SNES CPU faster so busy battles stay at full speed. Enemy HP is hidden by default, as the game intends.")
+                    Text("Enemy HP is hidden by default, as the game intends.")
                 }
 
                 if session.controlMode == .hybrid || session.controlMode == .touchScreen {

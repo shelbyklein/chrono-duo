@@ -55,6 +55,7 @@ typedef NS_ENUM(NSInteger, CTRomStatus) {
 @property (nonatomic, readonly) NSInteger level, exp, expNext;
 @property (nonatomic, readonly) NSInteger power, stamina, speed, magic, hit, evade, magicDefense, attack, defense;
 @property (nonatomic, readonly, copy) NSString *weapon, *armor, *helmet, *accessory;
+@property (nonatomic, readonly) NSInteger weaponIcon, armorIcon, helmetIcon, accessoryIcon;   // font glyph codes
 @property (nonatomic, readonly) NSInteger atb;            // -1 outside battle
 @end
 
@@ -62,6 +63,7 @@ typedef NS_ENUM(NSInteger, CTRomStatus) {
 @property (nonatomic, readonly) NSInteger itemId;
 @property (nonatomic, readonly, copy) NSString *name;
 @property (nonatomic, readonly) NSInteger count;
+@property (nonatomic, readonly) NSInteger icon;   // font glyph code (0 none)
 @end
 
 @interface CTEnemyInfo : NSObject
@@ -128,6 +130,9 @@ typedef void (^CTTopFrameBlock)(const uint32_t *pixels,
                        right:(float *)right;
 
 - (void)withTopFrame:(CTTopFrameBlock)block;
+
+/// The game's 8x8 menu font from the ROM (256 glyphs x 16 bytes, 2bpp), once a ROM is running.
+- (nullable NSData *)copyFontData;
 
 /// Latest game state (built on the calling thread from the engine's last frame).
 - (nullable CTGameSnapshot *)copySnapshot;

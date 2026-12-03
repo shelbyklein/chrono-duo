@@ -95,6 +95,7 @@ NSString *ns(const std::string &s) { return [NSString stringWithUTF8String:s.c_s
 @property (nonatomic, readwrite) NSInteger level, exp, expNext;
 @property (nonatomic, readwrite) NSInteger power, stamina, speed, magic, hit, evade, magicDefense, attack, defense;
 @property (nonatomic, readwrite, copy) NSString *weapon, *armor, *helmet, *accessory;
+@property (nonatomic, readwrite) NSInteger weaponIcon, armorIcon, helmetIcon, accessoryIcon;
 @property (nonatomic, readwrite) NSInteger atb;
 @end
 @implementation CTMemberInfo
@@ -104,6 +105,7 @@ NSString *ns(const std::string &s) { return [NSString stringWithUTF8String:s.c_s
 @property (nonatomic, readwrite) NSInteger itemId;
 @property (nonatomic, readwrite, copy) NSString *name;
 @property (nonatomic, readwrite) NSInteger count;
+@property (nonatomic, readwrite) NSInteger icon;
 @end
 @implementation CTItemInfo
 @end
@@ -160,6 +162,8 @@ NSString *ns(const std::string &s) { return [NSString stringWithUTF8String:s.c_s
     std::mutex _snapLock;
     ctd::Snapshot _gameSnap;
     std::vector<std::string> _itemNames;   // id -> name, filled once the ROM is in
+    std::vector<int> _itemIcons;           // id -> icon glyph code
+    std::vector<uint8_t> _font;
 
     // Haptic event tracking (emulation thread only).
     int _prevScene;
@@ -240,7 +244,12 @@ NSString *ns(const std::string &s) { return [NSString stringWithUTF8String:s.c_s
         _topH.store(_engine->topH(), std::memory_order_relaxed);
         std::lock_guard<std::mutex> s(_snapLock);
         _itemNames.assign(256, std::string());
-        for (int i = 1; i < 256; i++) _itemNames[i] = _engine->itemName(i);
+        _itemIcons.assign(256, 0);
+        for (int i = 1; i < 256; i++) {
+            _itemNames[i] = _engine->itemName(i);
+            _itemIcons[i] = _engine->itemIcon(i);
+        }
+        _font = _engine->menuFont();
         _gameSnap = ctd::Snapshot();
     }
 
@@ -354,6 +363,12 @@ NSString *ns(const std::string &s) { return [NSString stringWithUTF8String:s.c_s
           _topSnap.orbitX, _topSnap.orbitY, _topSnap.generation);
 }
 
+- (nullable NSData *)copyFontData {
+    std::lock_guard<std::mutex> l(_snapLock);
+    if (_font.empty()) return nil;
+    return [NSData dataWithBytes:_font.data() length:_font.size()];
+}
+
 - (CTMemberInfo *)memberFrom:(const ctd::Member &)m {
     CTMemberInfo *o = [CTMemberInfo new];
     o.characterId = m.id;
@@ -363,6 +378,11 @@ NSString *ns(const std::string &s) { return [NSString stringWithUTF8String:s.c_s
     o.power = m.power; o.stamina = m.stamina; o.speed = m.speed; o.magic = m.magic;
     o.hit = m.hit; o.evade = m.evade; o.magicDefense = m.mdef; o.attack = m.attack; o.defense = m.defense;
     auto item = [&](int id) { return (id > 0 && id < (int)_itemNames.size()) ? ns(_itemNames[id]) : @""; };
+    auto icon = [&](int id) { return (id > 0 && id < (int)_itemIcons.size()) ? (NSInteger)_itemIcons[id] : (NSInteger)0; };
+    o.weaponIcon = icon(m.weapon);
+    o.armorIcon = icon(m.armor);
+    o.helmetIcon = icon(m.helmet);
+    o.accessoryIcon = icon(m.accessory);
     o.weapon = item(m.weapon);
     o.armor = item(m.armor);
     o.helmet = item(m.helmet);
@@ -395,6 +415,7 @@ NSString *ns(const std::string &s) { return [NSString stringWithUTF8String:s.c_s
         i.itemId = it.id;
         i.count = it.count;
         i.name = (it.id > 0 && it.id < (int)_itemNames.size()) ? ns(_itemNames[it.id]) : @"";
+        i.icon = (it.id > 0 && it.id < (int)_itemIcons.size()) ? _itemIcons[it.id] : 0;
         [items addObject:i];
     }
     NSMutableArray *enemies = [NSMutableArray array];

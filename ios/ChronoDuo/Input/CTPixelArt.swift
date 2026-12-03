@@ -4,71 +4,143 @@ import Observation
 import SwiftUI
 import UIKit
 
-/// Chrono Duo palette: the blue gradient menu windows with silver frames, gold highlights.
+/// Chrono Duo palette, sampled from the game's grey menu windows.
 enum CTTheme {
-    static let hexBg: UInt32 = 0x0a1236
-    static let hexBg2: UInt32 = 0x0f1a48
-    static let hexPanel: UInt32 = 0x1c3590
-    static let hexPanelHi: UInt32 = 0x2a4cb8
-    static let hexBorder: UInt32 = 0xe4e8f4
-    static let hexText: UInt32 = 0xf6f7fb
-    static let hexDim: UInt32 = 0x8492c4
-    static let hexAccent: UInt32 = 0xf6cf5a
-    static let hexBright: UInt32 = 0xfffbe6
-    static let hexBarBg: UInt32 = 0x050a22
+    static let hexBg: UInt32 = 0x182028
+    static let hexBg2: UInt32 = 0x212929
+    static let hexPanel: UInt32 = 0x5a636b
+    static let hexPanelHi: UInt32 = 0x7b848c
+    static let hexBorder: UInt32 = 0xadb5b5
+    static let hexText: UInt32 = 0xf8f8f8
+    static let hexDim: UInt32 = 0x889090
+    static let hexAccent: UInt32 = 0xf8d860
+    static let hexBright: UInt32 = 0xffffff
+    static let hexBarBg: UInt32 = 0x081010
 
-    static let bg = Color(red: 0x0a / 255.0, green: 0x12 / 255.0, blue: 0x36 / 255.0)
-    static let bg2 = Color(red: 0x0f / 255.0, green: 0x1a / 255.0, blue: 0x48 / 255.0)
-    static let panel = Color(red: 0x1c / 255.0, green: 0x35 / 255.0, blue: 0x90 / 255.0)
-    static let panelHi = Color(red: 0x2a / 255.0, green: 0x4c / 255.0, blue: 0xb8 / 255.0)
-    static let border = Color(red: 0xe4 / 255.0, green: 0xe8 / 255.0, blue: 0xf4 / 255.0)
-    static let text = Color(red: 0xf6 / 255.0, green: 0xf7 / 255.0, blue: 0xfb / 255.0)
-    static let dim = Color(red: 0x84 / 255.0, green: 0x92 / 255.0, blue: 0xc4 / 255.0)
-    static let accent = Color(red: 0xf6 / 255.0, green: 0xcf / 255.0, blue: 0x5a / 255.0)
-    static let bright = Color(red: 0xff / 255.0, green: 0xfb / 255.0, blue: 0xe6 / 255.0)
-    static let barBg = Color(red: 0x05 / 255.0, green: 0x0a / 255.0, blue: 0x22 / 255.0)
+    static let bg = Color(red: 0x18 / 255.0, green: 0x20 / 255.0, blue: 0x28 / 255.0)
+    static let bg2 = Color(red: 0x21 / 255.0, green: 0x29 / 255.0, blue: 0x29 / 255.0)
+    static let panel = Color(red: 0x5a / 255.0, green: 0x63 / 255.0, blue: 0x6b / 255.0)
+    static let panelHi = Color(red: 0x7b / 255.0, green: 0x84 / 255.0, blue: 0x8c / 255.0)
+    static let border = Color(red: 0xad / 255.0, green: 0xb5 / 255.0, blue: 0xb5 / 255.0)
+    static let text = Color(red: 0xf8 / 255.0, green: 0xf8 / 255.0, blue: 0xf8 / 255.0)
+    static let dim = Color(red: 0x88 / 255.0, green: 0x90 / 255.0, blue: 0x90 / 255.0)
+    static let accent = Color(red: 0xf8 / 255.0, green: 0xd8 / 255.0, blue: 0x60 / 255.0)
+    static let bright = Color(red: 0xff / 255.0, green: 0xff / 255.0, blue: 0xff / 255.0)
+    static let barBg = Color(red: 0x08 / 255.0, green: 0x10 / 255.0, blue: 0x10 / 255.0)
+
+    // Menu window chrome (sampled from the game's default grey window style).
+    static let frameDark: UInt32 = 0x4a4242
+    static let frameMid: UInt32 = 0x8c8c94
+    static let frameLight: UInt32 = 0xadb5b5
+    static let frameHi: UInt32 = 0xe8eef0
+    static let stoneLight: [UInt32] = [0x636b73, 0x6b737b, 0x737b84, 0x5a636b, 0x7b848c, 0x525a63]
+    static let stoneDark: [UInt32] = [0x293131, 0x292931, 0x313139, 0x212929, 0x313939, 0x212129]
+    static let stoneTan: [UInt32] = [0xbdb5a5, 0xa59c94, 0xbdb5a5, 0xcec6ad, 0x948c8c, 0xa59c94]
+    // Text palettes (shadow, mid, body), from the game's BG3 palettes.
+    static let textWhite: (UInt32, UInt32, UInt32) = (0x182028, 0x889090, 0xf8f8f8)
+    static let textGrey: (UInt32, UInt32, UInt32) = (0x181818, 0x303030, 0xa8a8a8)
+    static let textRed: (UInt32, UInt32, UInt32) = (0x380000, 0x902020, 0xf86060)
+    static let textGold: (UInt32, UInt32, UInt32) = (0x302008, 0x907030, 0xf8d860)
 }
 
-/// Pixel font for the touch controls: a complete 5x7 face (a 16x16 1bpp font can be loaded instead).
+/// The game's own 8x8 menu font, read from the ROM at runtime (falls back to a 5x7 face
+/// until a ROM is running). Glyphs carry their own shading: 3 body, 2 mid, 1 shadow.
 @Observable
 final class CTPixelFont {
     static let shared = CTPixelFont()
 
     private(set) var revision: Int = 0
     private(set) var loaded: Bool = false
-    private var widths = [UInt8](repeating: 6, count: 96)
-    private var glyphs = [UInt8](repeating: 0xFF, count: 96 * 32)
+    private var glyphs = [UInt8](repeating: 0, count: 4096)
 
     private init() {}
 
     func load(from data: Data) {
-        guard data.count >= 96 + 96 * 32 else { return }
-        data.withUnsafeBytes { raw in
-            guard let ptr = raw.bindMemory(to: UInt8.self).baseAddress else { return }
-            widths = Array(UnsafeBufferPointer(start: ptr, count: 96))
-            glyphs = Array(UnsafeBufferPointer(start: ptr + 96, count: 96 * 32))
-        }
+        guard data.count >= 4096 else { return }
+        glyphs = [UInt8](data.prefix(4096))
         loaded = true
         revision += 1
     }
 
-    /// Visual glyph height in pixels .
-    var lineHeight: Int { loaded ? 14 : 7 }
+    var lineHeight: Int { loaded ? 8 : 7 }
 
-    func measure(_ text: String, scale: Int = 1) -> Int {
-        guard !text.isEmpty else { return 0 }
-        let s = max(1, scale)
-        if !loaded {
-            return (text.count * 6 - 1) * s
+    /// Text code for a character (the game's encoding). Characters in U+E000...U+E0FF map
+    /// straight to codes, for the item icons.
+    static func code(for ch: Character) -> Int? {
+        guard let u = ch.unicodeScalars.first?.value else { return nil }
+        switch u {
+        case 0xE000...0xE0FF: return Int(u - 0xE000)
+        case 65...90: return 0xA0 + Int(u - 65)
+        case 97...122: return 0xBA + Int(u - 97)
+        case 48...57: return 0xD4 + Int(u - 48)
+        default: break
         }
-        var total = 0
-        for byte in text.utf8 {
-            let gi = (byte >= 0x20 && byte < 0x80) ? Int(byte - 0x20) : Int(UInt8(ascii: "?") - 0x20)
-            total += (Int(widths[gi]) + 1) * s
+        switch ch {
+        case "!": return 0xDE
+        case "?": return 0xDF
+        case "/": return 0xE0
+        case "\"": return 0xE1
+        case ":": return 0xE3
+        case "&": return 0xE4
+        case "(": return 0xE5
+        case ")": return 0xE6
+        case "'": return 0xE7
+        case ".": return 0xE8
+        case ",": return 0xE9
+        case "=": return 0xEA
+        case "-": return 0xEB
+        case "+": return 0xEC
+        case "%": return 0xED
+        case "#": return 0xEE
+        case " ": return 0xFF
+        default: return nil
         }
-        return max(0, total - s)
     }
 
+    static func icon(_ code: Int) -> String {
+        code > 0 ? String(Character(UnicodeScalar(0xE000 + UInt32(code))!)) : ""
+    }
+
+    func measure(_ text: String, scale: Int = 1) -> Int {
+        let s = max(1, scale)
+        if loaded { return text.count * 8 * s }
+        return max(0, (text.count * 6 - 1) * s)
+    }
+
+    /// Draws in the game's style: body color, a darker mid tone and a shadow.
+    func drawGame(_ text: String, at x0: Int, y y0: Int,
+                  palette: (UInt32, UInt32, UInt32) = CTTheme.textWhite,
+                  scale: Int = 1, into canvas: inout CTPixelCanvas) {
+        let s = max(1, scale)
+        guard loaded else {
+            drawFallback(text, at: x0, y: y0 + s, color: palette.0, scale: s, into: &canvas)
+            drawFallback(text, at: x0, y: y0, color: palette.2, scale: s, into: &canvas)
+            return
+        }
+        let colors = [0, CTPixelCanvas.pack(palette.0), CTPixelCanvas.pack(palette.1), CTPixelCanvas.pack(palette.2)]
+        var x = x0
+        for ch in text {
+            if let c = Self.code(for: ch), c != 0xFF, c != 0xEF {
+                let base = c * 16
+                for gy in 0..<8 {
+                    let lo = glyphs[base + gy * 2], hi = glyphs[base + gy * 2 + 1]
+                    for gx in 0..<8 {
+                        let bit = 7 - gx
+                        let v = Int((lo >> bit) & 1) | (Int((hi >> bit) & 1) << 1)
+                        if v == 0 { continue }
+                        if s == 1 {
+                            canvas.put(x + gx, y0 + gy, packed: colors[v])
+                        } else {
+                            for dy in 0..<s { for dx in 0..<s { canvas.put(x + gx * s + dx, y0 + gy * s + dy, packed: colors[v]) } }
+                        }
+                    }
+                }
+            }
+            x += 8 * s
+        }
+    }
+
+    /// Single-color drawing (used by the touch controls); the game font keeps its shading.
     func draw(
         _ text: String,
         at x0: Int,
@@ -79,35 +151,24 @@ final class CTPixelFont {
         into canvas: inout CTPixelCanvas
     ) {
         let s = max(1, scale)
-        if let sh = shadow {
-            drawRaw(text, at: x0, y: y0 + s, color: sh, scale: s, into: &canvas)
-            drawRaw(text, at: x0 + s, y: y0 + s, color: sh, scale: s, into: &canvas)
-        }
-        drawRaw(text, at: x0, y: y0, color: color, scale: s, into: &canvas)
-    }
-
-    private func drawRaw(_ text: String, at x0: Int, y y0: Int, color: UInt32, scale s: Int, into canvas: inout CTPixelCanvas) {
-        if !loaded {
-            drawFallback(text, at: x0, y: y0, color: color, scale: s, into: &canvas)
+        if loaded {
+            let mid = Self.blend(color, shadow ?? CTTheme.textWhite.0, 0.45)
+            drawGame(text, at: x0, y: y0, palette: (shadow ?? CTTheme.textWhite.0, mid, color), scale: s, into: &canvas)
             return
         }
-        var x = x0
-        for byte in text.utf8 {
-            let gi = (byte >= 0x20 && byte < 0x80) ? Int(byte - 0x20) : Int(UInt8(ascii: "?") - 0x20)
-            let gw = Int(widths[gi])
-            let base = gi * 32
-            for gy in 0..<16 {
-                let row = (UInt16(glyphs[base + gy]) << 8) | UInt16(glyphs[base + gy + 16])
-                for gx in 0..<min(gw, 16) {
-                    if (row & (0x8000 >> gx)) != 0 { continue } // ROM font bits are inverted
-                    canvas.fill(x + gx * s, y0 + gy * s, s, s, color: color)
-                }
-            }
-            x += (gw + 1) * s
+        if let sh = shadow {
+            drawFallback(text, at: x0, y: y0 + s, color: sh, scale: s, into: &canvas)
+            drawFallback(text, at: x0 + s, y: y0 + s, color: sh, scale: s, into: &canvas)
         }
+        drawFallback(text, at: x0, y: y0, color: color, scale: s, into: &canvas)
     }
 
-    /// Minimal 5x7 pixel font fallback (only used if a view draws before a ROM loads).
+    static func blend(_ a: UInt32, _ b: UInt32, _ t: Double) -> UInt32 {
+        func ch(_ v: UInt32, _ sh: UInt32) -> Double { Double((v >> sh) & 0xff) }
+        func mix(_ sh: UInt32) -> UInt32 { UInt32(ch(a, sh) * (1 - t) + ch(b, sh) * t) << sh }
+        return mix(16) | mix(8) | mix(0)
+    }
+
     private func drawFallback(_ text: String, at x0: Int, y y0: Int, color: UInt32, scale s: Int, into canvas: inout CTPixelCanvas) {
         var x = x0
         for ch in text.uppercased() {
@@ -339,6 +400,7 @@ struct CTPixelCanvas {
     }
 
     /// Authentic Chrono Duo stepped-pixel RPG window panel (dark outer rim + cream/gold pixel border + dark inner edge + purple fill).
+    /// Touch-control panel drawn as one of the game's menu windows.
     mutating func panel(
         _ x: Int,
         _ y: Int,
@@ -349,16 +411,60 @@ struct CTPixelCanvas {
         outer: UInt32 = CTTheme.hexBarBg,
         doubleEdge: Bool = true
     ) {
-        let r = min(5, min(w, h) / 3)
-        roundFill(x, y, w, h, r: r, color: outer)
-        if w > 2, h > 2 {
-            roundFill(x + 1, y + 1, w - 2, h - 2, r: max(1, r - 1), color: border)
+        let lit = bg == CTTheme.hexPanelHi || bg == CTTheme.hexPanel
+        gameWindow(x, y, w, h, lit: lit, pressed: bg == CTTheme.hexPanelHi, accent: border == CTTheme.hexAccent)
+    }
+
+    /// The game's grey menu window: silver bevel frame around a stone-textured fill.
+    /// `lit` is the focused window (light stone); others are dark.
+    mutating func gameWindow(_ x: Int, _ y: Int, _ w: Int, _ h: Int, lit: Bool, pressed: Bool = false, accent: Bool = false) {
+        guard w > 6, h > 6 else { return }
+        stone(x + 3, y + 3, w - 6, h - 6, palette: lit ? CTTheme.stoneLight : CTTheme.stoneDark, brighten: pressed)
+        let hi = accent ? CTTheme.hexAccent : CTTheme.frameHi
+        let light = accent ? CTTheme.hexAccent : CTTheme.frameLight
+        // outer dark line
+        fill(x, y, w, 1, color: CTTheme.frameDark); fill(x, y + h - 1, w, 1, color: CTTheme.frameDark)
+        fill(x, y, 1, h, color: CTTheme.frameDark); fill(x + w - 1, y, 1, h, color: CTTheme.frameDark)
+        // silver body (highlight on top/left, mid on bottom/right)
+        fill(x + 1, y + 1, w - 2, 1, color: hi); fill(x + 1, y + 1, 1, h - 2, color: light)
+        fill(x + 1, y + h - 2, w - 2, 1, color: CTTheme.frameMid); fill(x + w - 2, y + 1, 1, h - 2, color: CTTheme.frameMid)
+        // inner dark line
+        fill(x + 2, y + 2, w - 4, 1, color: CTTheme.frameDark); fill(x + 2, y + h - 3, w - 4, 1, color: CTTheme.frameDark)
+        fill(x + 2, y + 2, 1, h - 4, color: CTTheme.frameDark); fill(x + w - 3, y + 2, 1, h - 4, color: CTTheme.frameDark)
+    }
+
+    /// Mottled stone texture like the game's window and menu backgrounds (deterministic per pixel).
+    mutating func stone(_ x: Int, _ y: Int, _ w: Int, _ h: Int, palette: [UInt32], brighten: Bool = false) {
+        let packed = palette.map { CTPixelCanvas.pack(brighten ? CTPixelFont.blend($0, 0xffffff, 0.18) : $0) }
+        let x0 = max(0, x), y0 = max(0, y), x1 = min(width, x + w), y1 = min(height, y + h)
+        guard x0 < x1, y0 < y1 else { return }
+        for py in y0..<y1 {
+            for px in x0..<x1 {
+                // Diagonal streaks: hash cells skewed along x+y, mostly the first two tones.
+                var hsh = UInt32(truncatingIfNeeded: ((px + py / 2) / 3) &* 73856093) ^ UInt32(truncatingIfNeeded: (py / 2) &* 19349663)
+                hsh = (hsh ^ (hsh >> 13)) &* 0x5bd1e995
+                hsh ^= hsh >> 15
+                let r = Int(hsh % 100)
+                let i = r < 34 ? 0 : r < 62 ? 1 : r < 80 ? 2 : r < 90 ? 3 : r < 96 ? 4 : 5
+                pixels[py * width + px] = packed[min(i, packed.count - 1)]
+            }
         }
-        if doubleEdge, w > 6, h > 6 {
-            roundFill(x + 2, y + 2, w - 4, h - 4, r: max(1, r - 2), color: outer)
-            roundFill(x + 3, y + 3, w - 6, h - 6, r: max(1, r - 3), color: bg)
-        } else if w > 4, h > 4 {
-            roundFill(x + 2, y + 2, w - 4, h - 4, r: max(1, r - 2), color: bg)
+    }
+
+    /// Copies another canvas in at (dx, dy), clipped to the given rectangle of this canvas.
+    mutating func blit(_ src: CTPixelCanvas, dx: Int, dy: Int, clip: (x: Int, y: Int, w: Int, h: Int)) {
+        let cx0 = max(0, clip.x), cy0 = max(0, clip.y)
+        let cx1 = min(width, clip.x + clip.w), cy1 = min(height, clip.y + clip.h)
+        guard cx0 < cx1, cy0 < cy1 else { return }
+        for y in cy0..<cy1 {
+            let sy = y - dy
+            guard sy >= 0, sy < src.height else { continue }
+            for x in cx0..<cx1 {
+                let sx = x - dx
+                guard sx >= 0, sx < src.width else { continue }
+                let v = src.pixels[sy * src.width + sx]
+                if v >> 24 != 0 { pixels[y * width + x] = v }
+            }
         }
     }
 

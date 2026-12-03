@@ -1,13 +1,12 @@
 import SwiftUI
 import UIKit
 
-/// Pixel-exact Chrono indigo checkerboard backdrop matching the game's native 2 pt pixel grid.
+/// The tan stone backdrop the game's menu windows sit on.
 struct EBCheckerBackground: View {
     var body: some View {
         CTPixelSurface(pixelSize: 2.0, fontRevision: 0) { c in
-            c.checker(CTTheme.hexBg, CTTheme.hexBg2, cell: 8)
-            c.fill(0, 0, c.width, 1, color: CTTheme.hexBarBg)
-            c.fill(0, 1, c.width, 1, color: CTTheme.hexDim)
+            c.stone(0, 0, c.width, c.height, palette: CTTheme.stoneTan)
+            c.fill(0, 0, c.width, 1, color: CTTheme.frameDark)
         }
     }
 }

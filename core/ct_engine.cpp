@@ -104,9 +104,17 @@ bool Engine::loadRom(const uint8_t* data, size_t size, const std::string& saveDi
   snes_setPixelFormat(snes_, pixelFormatXRGB);
   snes_->ppu->wideExtra = wideExtra_;
   snes_->ppu->noStdOutput = true;
-  snes_->overclock = true;
+  snes_->overclock = false;   // never on: CT's sound driver uploads break and the music goes silent
   saveDir_ = saveDir;
   srmPath_ = saveDir + "/chrono.srm";
+  // States from builds that ran the CPU overclocked carry a sound chip that never got its
+  // driver (silent music); they are dropped once. Battery saves are unaffected.
+  if (!fileExists(saveDir + "/states-v2")) {
+    std::remove(statePath(-1).c_str());
+    for (int i = 0; i < 3; i++) std::remove(statePath(i).c_str());
+    const uint8_t mark = '2';
+    writeFileAtomic(saveDir + "/states-v2", &mark, 1);
+  }
   lastSram_ = readFile(srmPath_);
   if (!lastSram_.empty() && !snes_loadBattery(snes_, lastSram_.data(), (int)lastSram_.size())) {
     writeFileAtomic(srmPath_ + ".unused", lastSram_.data(), lastSram_.size());
@@ -186,18 +194,20 @@ std::string Engine::decodeText(const uint8_t* p, int len) const {
     else if (c == 0xDE) s += '!';
     else if (c == 0xDF) s += '?';
     else if (c == 0xE0) s += '/';
-    else if (c == 0xE7) s += ':';
-    else if (c == 0xE8) s += '&';
-    else if (c == 0xE9) s += '(';
-    else if (c == 0xEA) s += ')';
-    else if (c == 0xEB) s += '\'';
-    else if (c == 0xEC) s += '.';
-    else if (c == 0xED) s += ',';
-    else if (c == 0xEE) s += '=';
+    else if (c == 0xE1 || c == 0xE2) s += '"';
+    else if (c == 0xE3) s += ':';
+    else if (c == 0xE4) s += '&';
+    else if (c == 0xE5) s += '(';
+    else if (c == 0xE6) s += ')';
+    else if (c == 0xE7) s += '\'';
+    else if (c == 0xE8) s += '.';
+    else if (c == 0xE9) s += ',';
+    else if (c == 0xEA) s += '=';
+    else if (c == 0xEB) s += '-';
+    else if (c == 0xEC) s += '+';
+    else if (c == 0xED) s += '%';
+    else if (c == 0xEE) s += '#';
     else if (c == 0xEF) s += ' ';   // padding
-    else if (c == 0xF0) s += '-';
-    else if (c == 0xF1) s += '+';
-    else if (c == 0xF2) s += '%';
     // icons (0x20-0x3F) and control codes are dropped
   }
   while (!s.empty() && s.back() == ' ') s.pop_back();
@@ -207,6 +217,17 @@ std::string Engine::decodeText(const uint8_t* p, int len) const {
 std::string Engine::itemName(int id) const {
   if (rom_.empty() || id <= 0 || id > 0xF1) return {};
   return decodeText(&rom_[ram::kRomItemNames + (size_t)id * 11 + 1], 10);
+}
+
+int Engine::itemIcon(int id) const {
+  if (rom_.empty() || id <= 0 || id > 0xF1) return 0;
+  int c = rom_[ram::kRomItemNames + (size_t)id * 11];
+  return c >= 0x20 && c < 0x30 ? c : 0;
+}
+
+std::vector<uint8_t> Engine::menuFont() const {
+  if (rom_.size() < ram::kRomFont8 + 4096) return {};
+  return std::vector<uint8_t>(rom_.begin() + ram::kRomFont8, rom_.begin() + ram::kRomFont8 + 4096);
 }
 
 std::string Engine::techName(int id) const {

@@ -23,6 +23,10 @@
 #include <vector>
 
 #include "../../core/ct_engine.h"
+extern "C" {
+#include "snes.h"
+#include "ppu.h"
+}
 
 #define STB_IMAGE_WRITE_IMPLEMENTATION
 #include "stb_image_write.h"
@@ -81,11 +85,24 @@ int main(int argc, char** argv) {
     return 1;
   }
   std::vector<int16_t> audio(800 * 2);
+  std::vector<int16_t> rec;
+  bool recording = false;
   auto run = [&](int n) {
     for (int i = 0; i < n; i++) {
       e.runFrame(true);
       e.audio(audio.data(), 800);
+      if (recording) rec.insert(rec.end(), audio.begin(), audio.end());
     }
+  };
+  auto writeWav = [&](const std::string& path) {
+    std::ofstream o(path, std::ios::binary);
+    uint32_t dataBytes = (uint32_t)(rec.size() * 2), rate = 48000, byteRate = rate * 4;
+    uint16_t ch = 2, bits = 16, align = 4, fmt = 1;
+    uint32_t riff = 36 + dataBytes, fmtLen = 16;
+    o.write("RIFF", 4); o.write((char*)&riff, 4); o.write("WAVEfmt ", 8); o.write((char*)&fmtLen, 4);
+    o.write((char*)&fmt, 2); o.write((char*)&ch, 2); o.write((char*)&rate, 4); o.write((char*)&byteRate, 4);
+    o.write((char*)&align, 2); o.write((char*)&bits, 2); o.write("data", 4); o.write((char*)&dataBytes, 4);
+    o.write((char*)rec.data(), dataBytes);
   };
   std::stringstream ss(argv[3]);
   std::string cmd;
@@ -110,6 +127,16 @@ int main(int argc, char** argv) {
     else if (op == "save") { int n; cs >> n; e.saveState(n); }
     else if (op == "load") { int n; cs >> n; if (!e.loadState(n)) printf("load %d failed\n", n); }
     else if (op == "wide") { int n; cs >> n; e.setWidescreen(n); }
+    else if (op == "vram") {
+      std::string n; cs >> n;
+      std::ofstream o(dir + "/" + n + ".vram", std::ios::binary);
+      o.write((const char*)e.snes()->ppu->vram, 0x10000);
+      std::ofstream c(dir + "/" + n + ".cgram", std::ios::binary);
+      c.write((const char*)e.snes()->ppu->cgram, 512);
+    }
+    else if (op == "oc") { int n; cs >> n; e.setOverclock(n != 0); }
+    else if (op == "rec") { rec.clear(); recording = true; }
+    else if (op == "wav") { std::string n; cs >> n; recording = false; writeWav(dir + "/" + n + ".wav"); }
     else if (op == "find") {
       std::vector<uint8_t> pat; std::string h;
       while (cs >> h) pat.push_back((uint8_t)strtol(h.c_str(), nullptr, 16));

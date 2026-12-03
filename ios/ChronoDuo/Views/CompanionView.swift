@@ -1,34 +1,129 @@
 import SwiftUI
+import UIKit
 
-/// The second screen: party status, items and the journey so far, read live from the game.
-/// During battle the party tab shows ATB gauges and the enemies.
+/// The second screen, drawn like the game's own menus: its 8x8 font (read from the ROM),
+/// silver-framed stone windows on the tan stone backdrop, the focused window lit.
+/// Party status, items and the journey so far, read live from the game.
 struct CompanionView: View {
     @Bindable var session: EmulatorSession
 
+    @State private var scroll = 0
+    @State private var dragStartScroll: Int? = nil
+    @State private var selectedMember = 0      // character id shown in the status page
+    @State private var itemKind: ItemKind = .use
+    @State private var atb = AtbTracker()
+
     var body: some View {
-        ZStack {
-            LinearGradient(colors: [CTTheme.bg2, CTTheme.bg], startPoint: .top, endPoint: .bottom)
-            if let g = session.game, g.inGame {
-                VStack(spacing: 8) {
-                    StatusStrip(game: g, era: EraTracker.shared.era(for: g))
-                    TabStrip(tab: $session.companionTab) { session.noteInputActivity() }
-                    Group {
-                        switch session.companionTab {
-                        case .party: PartyPanel(game: g, revealEnemyHP: session.revealEnemyHP)
-                        case .items: ItemsPanel(game: g)
-                        case .journey: JourneyPanel(game: g, era: EraTracker.shared.era(for: g))
+        GeometryReader { geo in
+            let px = pixelSize(for: geo.size)
+            let w = max(120, Int(geo.size.width / px))
+            let h = max(80, Int(geo.size.height / px))
+            let frame = render(width: w, height: h)
+            ZStack {
+                if let cg = frame.image {
+                    Image(decorative: cg, scale: 1, orientation: .up)
+                        .interpolation(.none)
+                        .antialiased(false)
+                        .resizable()
+                        .frame(width: CGFloat(w) * px, height: CGFloat(h) * px)
+                }
+            }
+            .frame(width: geo.size.width, height: geo.size.height, alignment: .topLeading)
+            .clipped()
+            .contentShape(Rectangle())
+            .gesture(
+                DragGesture(minimumDistance: 0)
+                    .onChanged { v in
+                        if dragStartScroll == nil { dragStartScroll = scroll }
+                        if abs(v.translation.height) > 6, let start = dragStartScroll {
+                            scroll = clampScroll(start - Int(v.translation.height / px), frame.maxScroll)
                         }
                     }
-                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
-                }
-                .padding(10)
-            } else {
-                TitlePanel()
-                    .padding(14)
+                    .onEnded { v in
+                        dragStartScroll = nil
+                        if abs(v.translation.height) <= 6 && abs(v.translation.width) <= 6 {
+                            let p = (x: Int(v.location.x / px), y: Int(v.location.y / px))
+                            if let hit = frame.hits.last(where: { $0.contains(p.x, p.y) }) {
+                                handle(hit.action)
+                            }
+                        }
+                        session.noteInputActivity()
+                    }
+            )
+            .onChange(of: session.companionTab) { _, _ in scroll = 0 }
+            .onChange(of: session.companionScrollRequest) { old, new in
+                scroll = clampScroll(scroll + (new - old) * 24, frame.maxScroll)
             }
         }
-        .clipped()
     }
+
+    /// Whole device pixels per game pixel: about 340 game pixels across, at least 120 tall.
+    private func pixelSize(for size: CGSize) -> CGFloat {
+        let scale = UIScreen.main.scale
+        var dev = (size.width * scale / 340).rounded()
+        dev = min(dev, floor(size.height * scale / 120))
+        return max(ceil(scale * 1.5), dev) / scale
+    }
+
+    private func clampScroll(_ v: Int, _ maxScroll: Int) -> Int { max(0, min(maxScroll, v)) }
+
+    private func handle(_ action: HitAction) {
+        switch action {
+        case .tab(let t):
+            session.companionTab = t
+            session.haptics.play(.tick)
+        case .member(let id):
+            selectedMember = id
+            session.haptics.play(.tick)
+        case .itemKind(let k):
+            itemKind = k
+            scroll = 0
+            session.haptics.play(.tick)
+        }
+    }
+
+    private func render(width: Int, height: Int) -> RenderedFrame {
+        let _ = CTPixelFont.shared.revision
+        var r = CompanionRenderer(width: width, height: height, game: session.game,
+                                  tab: session.companionTab, selectedMember: selectedMember,
+                                  itemKind: itemKind, revealEnemyHP: session.revealEnemyHP,
+                                  era: session.game.map { EraTracker.shared.era(for: $0) } ?? "",
+                                  scroll: scroll, atb: atb)
+        return r.render()
+    }
+}
+
+// MARK: - Hit testing
+
+enum HitAction {
+    case tab(CompanionTab)
+    case member(Int)
+    case itemKind(ItemKind)
+}
+
+struct HitRegion {
+    let x: Int, y: Int, w: Int, h: Int
+    let action: HitAction
+    func contains(_ px: Int, _ py: Int) -> Bool { px >= x && py >= y && px < x + w && py < y + h }
+}
+
+struct RenderedFrame {
+    let image: CGImage?
+    let hits: [HitRegion]
+    let maxScroll: Int
+}
+
+/// ATB counts toward the turn; remembers the fullest reading per member this battle
+/// so the gauge can show how far along it is.
+final class AtbTracker {
+    private var peak: [Int: Int] = [:]
+    func fraction(id: Int, value: Int) -> Double {
+        if value < 0 { peak[id] = nil; return 0 }
+        let p = max(peak[id] ?? 1, value, 1)
+        peak[id] = p
+        return 1 - Double(value) / Double(p)
+    }
+    func reset() { peak.removeAll() }
 }
 
 // MARK: - Era
@@ -39,8 +134,8 @@ final class EraTracker {
     private var last = UserDefaults.standard.string(forKey: "ChronoLastEra") ?? ""
 
     func era(for g: CTGameSnapshot) -> String {
-        let names = [0x1F0: "1000 AD", 0x1F1: "600 AD", 0x1F2: "2300 AD", 0x1F3: "65,000,000 BC",
-                     0x1F4: "12,000 BC", 0x1F5: "12,000 BC", 0x1F6: "2300 AD", 0x1F7: "1999 AD"]
+        let names = [0x1F0: "1000 A.D.", 0x1F1: "600 A.D.", 0x1F2: "2300 A.D.", 0x1F3: "65000000 B.C.",
+                     0x1F4: "12000 B.C.", 0x1F5: "12000 B.C.", 0x1F6: "2300 A.D.", 0x1F7: "1999 A.D."]
         if let e = names[g.location] {
             if e != last {
                 last = e
@@ -50,315 +145,21 @@ final class EraTracker {
         }
         let n = g.locationName
         if n.contains("End of Time") { return "End of Time" }
-        if n.contains("(Present)") { return "1000 AD" }
-        if n.contains("(Middle Ages)") { return "600 AD" }
-        if n.contains("(Future)") { return "2300 AD" }
-        if n.contains("(Prehistoric)") { return "65,000,000 BC" }
+        if n.contains("(Present)") { return "1000 A.D." }
+        if n.contains("(Middle Ages)") { return "600 A.D." }
+        if n.contains("(Future)") { return "2300 A.D." }
+        if n.contains("(Prehistoric)") { return "65000000 B.C." }
+        for key in ["Zeal", "Ocean Palace", "Enhasa", "Kajar", "Mt. Woe", "Algetty", "Terra Cave", "Blackbird", "Skyway", "Land Bridge", "Last Village", "Commons", "North Cape"] where n.contains(key) {
+            return "12000 B.C."
+        }
         return last
-    }
-}
-
-// MARK: - Window chrome
-
-/// The game's menu window look: a blue gradient panel in a silver frame.
-struct CTWindow<Content: View>: View {
-    var highlight = false
-    var padding: CGFloat = 8
-    @ViewBuilder var content: Content
-
-    var body: some View {
-        content
-            .padding(padding)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .background(
-                RoundedRectangle(cornerRadius: 7, style: .continuous)
-                    .fill(LinearGradient(colors: [CTTheme.panelHi, CTTheme.panel, Color(red: 0.06, green: 0.12, blue: 0.40)],
-                                         startPoint: .top, endPoint: .bottom))
-            )
-            .overlay(
-                RoundedRectangle(cornerRadius: 7, style: .continuous)
-                    .strokeBorder(highlight ? CTTheme.accent : CTTheme.border.opacity(0.85), lineWidth: 2)
-            )
-            .overlay(
-                RoundedRectangle(cornerRadius: 5, style: .continuous)
-                    .strokeBorder(Color.black.opacity(0.35), lineWidth: 1)
-                    .padding(2)
-            )
-    }
-}
-
-private extension Text {
-    func ctLabel(_ size: CGFloat = 13, weight: Font.Weight = .bold) -> some View {
-        self.font(.system(size: size, weight: weight, design: .rounded))
-            .foregroundStyle(CTTheme.text)
-            .shadow(color: .black.opacity(0.7), radius: 0, x: 1, y: 1)
-    }
-    func ctDim(_ size: CGFloat = 11) -> some View {
-        self.font(.system(size: size, weight: .semibold, design: .rounded))
-            .foregroundStyle(CTTheme.dim)
-    }
-}
-
-func formatPlayTime(_ s: Int) -> String {
-    String(format: "%d:%02d", s / 3600, (s / 60) % 60)
-}
-
-func characterColor(_ id: Int) -> Color {
-    switch id {
-    case 0: return Color(red: 0.92, green: 0.30, blue: 0.24)   // Crono
-    case 1: return Color(red: 0.98, green: 0.80, blue: 0.35)   // Marle
-    case 2: return Color(red: 0.62, green: 0.48, blue: 0.95)   // Lucca
-    case 3: return Color(red: 0.85, green: 0.68, blue: 0.30)   // Robo
-    case 4: return Color(red: 0.40, green: 0.78, blue: 0.40)   // Frog
-    case 5: return Color(red: 0.98, green: 0.58, blue: 0.25)   // Ayla
-    default: return Color(red: 0.70, green: 0.45, blue: 0.85)  // Magus
-    }
-}
-
-// MARK: - Top strip and tabs
-
-private struct StatusStrip: View {
-    let game: CTGameSnapshot
-    let era: String
-
-    var body: some View {
-        CTWindow(padding: 7) {
-            HStack(spacing: 8) {
-                VStack(alignment: .leading, spacing: 1) {
-                    Text(game.locationName.isEmpty ? "—" : game.locationName)
-                        .ctLabel(14)
-                        .lineLimit(1)
-                        .minimumScaleFactor(0.7)
-                    if !era.isEmpty {
-                        Text(era).ctDim(10)
-                    }
-                }
-                Spacer(minLength: 4)
-                VStack(alignment: .trailing, spacing: 1) {
-                    Text("\(game.gold)G").ctLabel(13).monospacedDigit()
-                    Text(formatPlayTime(game.playSeconds)).ctDim(10).monospacedDigit()
-                }
-            }
-        }
-    }
-}
-
-private struct TabStrip: View {
-    @Binding var tab: CompanionTab
-    let onTap: () -> Void
-
-    var body: some View {
-        HStack(spacing: 6) {
-            ForEach(CompanionTab.allCases) { t in
-                Button {
-                    tab = t
-                    onTap()
-                } label: {
-                    Text(t.title)
-                        .font(.system(size: 13, weight: .heavy, design: .rounded))
-                        .foregroundStyle(tab == t ? CTTheme.bg : CTTheme.text)
-                        .frame(maxWidth: .infinity)
-                        .padding(.vertical, 6)
-                        .background(
-                            RoundedRectangle(cornerRadius: 6, style: .continuous)
-                                .fill(tab == t ? CTTheme.accent : CTTheme.panel.opacity(0.7))
-                        )
-                        .overlay(
-                            RoundedRectangle(cornerRadius: 6, style: .continuous)
-                                .strokeBorder(tab == t ? CTTheme.bright : CTTheme.border.opacity(0.4), lineWidth: 1)
-                        )
-                }
-                .buttonStyle(.plain)
-            }
-        }
-    }
-}
-
-// MARK: - Bars
-
-private struct StatBar: View {
-    let value: Int
-    let maxValue: Int
-    let kind: Kind
-    enum Kind { case hp, mp, atb, enemy }
-
-    var body: some View {
-        GeometryReader { geo in
-            let f = maxValue > 0 ? CGFloat(min(max(value, 0), maxValue)) / CGFloat(maxValue) : 0
-            ZStack(alignment: .leading) {
-                Capsule().fill(Color.black.opacity(0.55))
-                Capsule()
-                    .fill(color(f))
-                    .frame(width: max(f > 0 ? 4 : 0, geo.size.width * f))
-            }
-        }
-        .frame(height: kind == .atb ? 5 : 7)
-        .overlay(Capsule().strokeBorder(Color.white.opacity(0.25), lineWidth: 0.5))
-    }
-
-    private func color(_ f: CGFloat) -> Color {
-        switch kind {
-        case .mp: return Color(red: 0.35, green: 0.70, blue: 1.0)
-        case .atb: return f >= 1 ? CTTheme.accent : Color(red: 0.85, green: 0.85, blue: 0.95)
-        case .enemy: return Color(red: 0.92, green: 0.30, blue: 0.30)
-        case .hp:
-            if f > 0.5 { return Color(red: 0.36, green: 0.86, blue: 0.45) }
-            if f > 0.2 { return Color(red: 0.98, green: 0.80, blue: 0.30) }
-            return Color(red: 0.95, green: 0.32, blue: 0.28)
-        }
-    }
-}
-
-// MARK: - Party
-
-private struct PartyPanel: View {
-    let game: CTGameSnapshot
-    let revealEnemyHP: Bool
-
-    var inBattle: Bool { game.scene == .battle }
-
-    var body: some View {
-        ScrollView(.vertical, showsIndicators: false) {
-            VStack(spacing: 7) {
-                ForEach(game.party, id: \.characterId) { m in
-                    MemberCard(member: m, inBattle: inBattle)
-                }
-                if inBattle {
-                    EnemiesCard(enemies: game.enemies, reveal: revealEnemyHP)
-                } else if !game.reserve.isEmpty {
-                    ReserveCard(members: game.reserve)
-                }
-            }
-        }
-    }
-}
-
-private struct MemberCard: View {
-    let member: CTMemberInfo
-    let inBattle: Bool
-
-    var body: some View {
-        let ko = member.hp == 0 && member.maxHp > 0
-        CTWindow(highlight: inBattle && member.atb == 0 && !ko, padding: 8) {
-            VStack(alignment: .leading, spacing: 5) {
-                HStack(alignment: .firstTextBaseline) {
-                    RoundedRectangle(cornerRadius: 2)
-                        .fill(characterColor(member.characterId))
-                        .frame(width: 4, height: 14)
-                    Text(member.name).ctLabel(15)
-                    Text("Lv \(member.level)").ctDim(11)
-                    Spacer()
-                    if ko {
-                        Text("KO").ctLabel(12).foregroundStyle(Color(red: 1, green: 0.45, blue: 0.4))
-                    } else if !inBattle && member.expNext > 0 {
-                        Text("Next \(member.expNext)").ctDim(10).monospacedDigit()
-                    }
-                }
-                HStack(spacing: 10) {
-                    gauge("HP", member.hp, member.maxHp, .hp)
-                    gauge("MP", member.mp, member.maxMp, .mp)
-                }
-                if inBattle {
-                    if member.atb >= 0 {
-                        // The game counts down to its turn; show it filling up.
-                        StatBar(value: max(0, 100 - member.atb * 2), maxValue: 100, kind: .atb)
-                    }
-                } else {
-                    Text(equipLine)
-                        .ctDim(10)
-                        .lineLimit(1)
-                        .minimumScaleFactor(0.7)
-                }
-            }
-        }
-        .opacity(ko ? 0.65 : 1)
-    }
-
-    private var equipLine: String {
-        [member.weapon, member.armor, member.helmet, member.accessory]
-            .filter { !$0.isEmpty }
-            .joined(separator: " · ")
-    }
-
-    private func gauge(_ label: String, _ v: Int, _ mx: Int, _ kind: StatBar.Kind) -> some View {
-        VStack(alignment: .leading, spacing: 2) {
-            HStack(spacing: 4) {
-                Text(label).ctDim(10)
-                Spacer(minLength: 0)
-                Text("\(v)/\(mx)").ctLabel(12).monospacedDigit()
-            }
-            StatBar(value: v, maxValue: mx, kind: kind)
-        }
-        .frame(maxWidth: .infinity)
-    }
-}
-
-private struct ReserveCard: View {
-    let members: [CTMemberInfo]
-
-    var body: some View {
-        CTWindow(padding: 8) {
-            VStack(alignment: .leading, spacing: 6) {
-                Text("Reserve").ctDim(10)
-                LazyVGrid(columns: [GridItem(.adaptive(minimum: 120), spacing: 6)], spacing: 6) {
-                    ForEach(members, id: \.characterId) { m in
-                        HStack(spacing: 6) {
-                            RoundedRectangle(cornerRadius: 2)
-                                .fill(characterColor(m.characterId))
-                                .frame(width: 3, height: 22)
-                            VStack(alignment: .leading, spacing: 1) {
-                                HStack(spacing: 4) {
-                                    Text(m.name).ctLabel(12)
-                                    Text("Lv \(m.level)").ctDim(9)
-                                }
-                                Text("HP \(m.hp)/\(m.maxHp)").ctDim(9).monospacedDigit()
-                            }
-                            Spacer(minLength: 0)
-                        }
-                    }
-                }
-            }
-        }
-    }
-}
-
-private struct EnemiesCard: View {
-    let enemies: [CTEnemyInfo]
-    let reveal: Bool
-
-    var body: some View {
-        CTWindow(padding: 8) {
-            VStack(alignment: .leading, spacing: 6) {
-                HStack {
-                    Text("Enemies").ctDim(10)
-                    Spacer()
-                    Text("\(enemies.filter { $0.hp > 0 }.count) left").ctDim(10)
-                }
-                if enemies.isEmpty {
-                    Text("—").ctDim(11)
-                }
-                ForEach(enemies, id: \.slot) { e in
-                    HStack(spacing: 8) {
-                        Text("\(e.slot + 1)").ctLabel(11).frame(width: 14)
-                        if reveal {
-                            StatBar(value: e.hp, maxValue: e.maxHp, kind: .enemy)
-                            Text("\(e.hp)").ctLabel(11).monospacedDigit().frame(width: 48, alignment: .trailing)
-                        } else {
-                            StatBar(value: e.hp > 0 ? 1 : 0, maxValue: 1, kind: .enemy)
-                                .opacity(0.45)
-                            Text(e.hp > 0 ? "???" : "—").ctDim(11).frame(width: 48, alignment: .trailing)
-                        }
-                    }
-                }
-            }
-        }
     }
 }
 
 // MARK: - Items
 
-private enum ItemKind: String, CaseIterable, Identifiable {
-    case use = "Use", key = "Key", weapon = "Weapons", armor = "Armor", helm = "Helms", acc = "Accs"
+enum ItemKind: String, CaseIterable, Identifiable {
+    case use = "Item", key = "Key", weapon = "Wpn", armor = "Armr", helm = "Helm", acc = "Acc"
     var id: String { rawValue }
 
     static func of(_ id: Int) -> ItemKind {
@@ -373,126 +174,411 @@ private enum ItemKind: String, CaseIterable, Identifiable {
     }
 }
 
-private struct ItemsPanel: View {
-    let game: CTGameSnapshot
-    @State private var kind: ItemKind = .use
+// MARK: - Renderer
 
-    var body: some View {
-        VStack(spacing: 6) {
-            ScrollView(.horizontal, showsIndicators: false) {
-                HStack(spacing: 5) {
-                    ForEach(ItemKind.allCases) { k in
-                        let n = game.items.filter { ItemKind.of($0.itemId) == k }.count
-                        Button {
-                            kind = k
-                        } label: {
-                            Text(n > 0 ? "\(k.rawValue) \(n)" : k.rawValue)
-                                .font(.system(size: 11, weight: .bold, design: .rounded))
-                                .foregroundStyle(kind == k ? CTTheme.bg : CTTheme.text.opacity(n > 0 ? 1 : 0.5))
-                                .padding(.horizontal, 9)
-                                .padding(.vertical, 4)
-                                .background(Capsule().fill(kind == k ? CTTheme.accent : CTTheme.panel.opacity(0.6)))
-                        }
-                        .buttonStyle(.plain)
-                    }
-                }
-            }
-            CTWindow(padding: 8) {
-                let list = game.items.filter { ItemKind.of($0.itemId) == kind }
-                if list.isEmpty {
-                    Text("Nothing here yet.").ctDim(12)
-                        .frame(maxWidth: .infinity, alignment: .center)
-                        .padding(.vertical, 12)
-                } else {
-                    ScrollView(.vertical, showsIndicators: false) {
-                        LazyVGrid(columns: [GridItem(.adaptive(minimum: 140), spacing: 10)], spacing: 5) {
-                            ForEach(list, id: \.itemId) { it in
-                                HStack {
-                                    Text(it.name).ctLabel(12, weight: .semibold).lineLimit(1)
-                                    Spacer(minLength: 4)
-                                    if kind != .key {
-                                        Text("\(it.count)").ctLabel(12).monospacedDigit()
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-            .frame(maxHeight: .infinity, alignment: .top)
-        }
-    }
-}
-
-// MARK: - Journey
-
-private struct JourneyPanel: View {
-    let game: CTGameSnapshot
+private struct CompanionRenderer {
+    let width: Int
+    let height: Int
+    let game: CTGameSnapshot?
+    let tab: CompanionTab
+    let selectedMember: Int
+    let itemKind: ItemKind
+    let revealEnemyHP: Bool
     let era: String
+    let scroll: Int
+    let atb: AtbTracker
 
-    var body: some View {
-        ScrollView(.vertical, showsIndicators: false) {
-            VStack(spacing: 7) {
-                CTWindow(padding: 10) {
-                    VStack(alignment: .leading, spacing: 6) {
-                        Text(era.isEmpty ? "Somewhere in time" : era).ctDim(11)
-                        Text(game.locationName.isEmpty ? "—" : game.locationName).ctLabel(18)
-                        HStack(spacing: 16) {
-                            stat("Play time", formatPlayTime(game.playSeconds))
-                            stat("Gold", "\(game.gold)G")
-                            stat("Items", "\(game.items.count)")
-                        }
-                    }
-                }
-                CTWindow(padding: 10) {
-                    VStack(alignment: .leading, spacing: 6) {
-                        Text("Companions").ctDim(10)
-                        ForEach(game.party + game.reserve, id: \.characterId) { m in
-                            HStack(spacing: 8) {
-                                RoundedRectangle(cornerRadius: 2)
-                                    .fill(characterColor(m.characterId))
-                                    .frame(width: 3, height: 16)
-                                Text(m.name).ctLabel(13)
-                                Spacer()
-                                Text("Lv \(m.level)").ctDim(11)
-                                Text("Pow \(m.power) · Mag \(m.magic) · Spd \(m.speed)")
-                                    .ctDim(10)
-                                    .monospacedDigit()
-                            }
-                        }
-                    }
-                }
+    private var hits: [HitRegion] = []
+    private let font = CTPixelFont.shared
+    private let line = 8
+
+    init(width: Int, height: Int, game: CTGameSnapshot?, tab: CompanionTab, selectedMember: Int,
+         itemKind: ItemKind, revealEnemyHP: Bool, era: String, scroll: Int, atb: AtbTracker) {
+        self.width = width
+        self.height = height
+        self.game = game
+        self.tab = tab
+        self.selectedMember = selectedMember
+        self.itemKind = itemKind
+        self.revealEnemyHP = revealEnemyHP
+        self.era = era
+        self.scroll = scroll
+        self.atb = atb
+    }
+
+    // Window interior: 3 px frame + 3 px padding.
+    private let inset = 6
+
+    mutating func render() -> RenderedFrame {
+        var c = CTPixelCanvas(width: width, height: height)
+        c.stone(0, 0, width, height, palette: CTTheme.stoneTan)
+
+        guard let g = game, g.inGame else {
+            drawTitle(&c)
+            return RenderedFrame(image: c.makeCGImage(), hits: hits, maxScroll: 0)
+        }
+
+        // Fixed header: where, when, gold; then the tabs.
+        let headerH = inset + line * 2 + 5
+        drawHeader(&c, g, h: headerH)
+        let tabsY = headerH
+        let tabsH = inset + line + 4
+        drawTabs(&c, y: tabsY, h: tabsH)
+        let top = tabsY + tabsH
+
+        // Scrolling content, drawn into its own canvas and clipped below the tabs.
+        var content = CTPixelCanvas(width: width, height: 1200)
+        var contentHits: [HitRegion] = []
+        let contentH: Int
+        switch tab {
+        case .party:
+            contentH = g.scene == .battle
+                ? drawBattle(&content, g, hits: &contentHits)
+                : drawParty(&content, g, hits: &contentHits)
+        case .items:
+            contentH = drawItems(&content, g, hits: &contentHits)
+        case .journey:
+            contentH = drawJourney(&content, g)
+        }
+        let viewH = height - top
+        let maxScroll = max(0, contentH - viewH)
+        let s = min(scroll, maxScroll)
+        c.blit(content, dx: 0, dy: top - s, clip: (0, top, width, viewH))
+        for h in contentHits {
+            let y = h.y + top - s
+            if y + h.h > top {
+                hits.append(HitRegion(x: h.x, y: max(top, y), w: h.w, h: h.h - max(0, top - y), action: h.action))
             }
+        }
+        if maxScroll > 0 { drawScrollMarks(&c, top: top, viewH: viewH, s: s, maxScroll: maxScroll) }
+        return RenderedFrame(image: c.makeCGImage(), hits: hits, maxScroll: maxScroll)
+    }
+
+    // MARK: Text helpers
+
+    private func text(_ c: inout CTPixelCanvas, _ s: String, _ x: Int, _ y: Int,
+                      _ pal: (UInt32, UInt32, UInt32) = CTTheme.textWhite) {
+        font.drawGame(s, at: x, y: y, palette: pal, into: &c)
+    }
+
+    private func textRight(_ c: inout CTPixelCanvas, _ s: String, right: Int, _ y: Int,
+                           _ pal: (UInt32, UInt32, UInt32) = CTTheme.textWhite) {
+        font.drawGame(s, at: right - font.measure(s), y: y, palette: pal, into: &c)
+    }
+
+    private func fit(_ s: String, _ chars: Int) -> String {
+        chars <= 0 ? "" : (s.count <= chars ? s : String(s.prefix(chars)))
+    }
+
+    private func pad(_ s: String, _ n: Int) -> String {
+        s.count >= n ? s : s + String(repeating: " ", count: n - s.count)
+    }
+
+    private func num(_ v: Int, _ width: Int) -> String {
+        let s = String(v)
+        return s.count >= width ? s : String(repeating: " ", count: width - s.count) + s
+    }
+
+    private func chars(forWidth w: Int) -> Int { max(0, (w - inset * 2) / 8) }
+
+    // MARK: Header and tabs
+
+    private mutating func drawHeader(_ c: inout CTPixelCanvas, _ g: CTGameSnapshot, h: Int) {
+        c.gameWindow(0, 0, width, h, lit: false)
+        let gold = "\(g.gold)G"
+        let time = "TIME " + timeString(g.playSeconds)
+        let right = width - inset
+        textRight(&c, gold, right: right, inset - 1)
+        textRight(&c, time, right: right, inset - 1 + line)
+        let room = chars(forWidth: width) - max(gold.count, time.count) - 1
+        text(&c, fit(g.locationName.isEmpty ? "-" : g.locationName, room), inset, inset - 1)
+        text(&c, fit(era, room), inset, inset - 1 + line, CTTheme.textGrey)
+    }
+
+    private mutating func drawTabs(_ c: inout CTPixelCanvas, y: Int, h: Int) {
+        let tabs = CompanionTab.allCases
+        let w = width / tabs.count
+        for (i, t) in tabs.enumerated() {
+            let x = i * w
+            let tw = i == tabs.count - 1 ? width - x : w
+            let on = t == tab
+            c.gameWindow(x, y, tw, h, lit: on)
+            let label = t.title.uppercased()
+            text(&c, label, x + (tw - font.measure(label)) / 2, y + inset - 1, on ? CTTheme.textWhite : CTTheme.textGrey)
+            hits.append(HitRegion(x: x, y: y, w: tw, h: h, action: .tab(t)))
         }
     }
 
-    private func stat(_ label: String, _ value: String) -> some View {
-        VStack(alignment: .leading, spacing: 1) {
-            Text(label).ctDim(9)
-            Text(value).ctLabel(13).monospacedDigit()
+    private func timeString(_ s: Int) -> String {
+        String(format: "%02d:%02d", s / 3600, (s / 60) % 60)
+    }
+
+    private func drawScrollMarks(_ c: inout CTPixelCanvas, top: Int, viewH: Int, s: Int, maxScroll: Int) {
+        // The game's little up/down arrows at the right edge.
+        let x = width - 10
+        if s > 0 { arrow(&c, x: x, y: top + 3, up: true) }
+        if s < maxScroll { arrow(&c, x: x, y: top + viewH - 7, up: false) }
+    }
+
+    private func arrow(_ c: inout CTPixelCanvas, x: Int, y: Int, up: Bool) {
+        for i in 0..<4 {
+            let row = up ? i : 3 - i
+            c.fill(x + 3 - i, y + row + 1, i * 2 + 1, 1, color: CTTheme.textWhite.0)
+            c.fill(x + 3 - i, y + row, i * 2 + 1, 1, color: 0xf8f8f8)
         }
     }
-}
 
-// MARK: - Title
+    // MARK: Party (field)
 
-private struct TitlePanel: View {
-    var body: some View {
-        VStack(spacing: 12) {
-            Spacer()
-            Text("CHRONO DUO")
-                .font(.system(size: 24, weight: .black, design: .rounded))
-                .foregroundStyle(CTTheme.accent)
-                .shadow(color: .black, radius: 0, x: 2, y: 2)
-            CTWindow(padding: 12) {
-                VStack(alignment: .leading, spacing: 6) {
-                    Text("Start a new game or continue a save.").ctLabel(13)
-                    Text("Your party, items and journey appear here once you're playing. In battle this screen shows everyone's HP, MP and turn gauges.")
-                        .ctDim(11)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
+    private func memberWindowLines(_ m: CTMemberInfo) -> [String] {
+        [pad(m.name, 6) + "LV" + num(m.level, 2),
+         "HP " + num(m.hp, 4) + "/" + num(m.maxHp, 4),
+         "MP " + num(m.mp, 4) + "/" + num(m.maxMp, 4),
+         CTPixelFont.icon(0x20) + num(m.attack, 3) + " " + CTPixelFont.icon(0x2E) + num(m.defense, 3)]
+    }
+
+    private func hpPalette(_ m: CTMemberInfo) -> (UInt32, UInt32, UInt32) {
+        if m.maxHp > 0 && m.hp == 0 { return CTTheme.textRed }
+        if m.maxHp > 0 && m.hp * 4 <= m.maxHp { return CTTheme.textGold }
+        return CTTheme.textWhite
+    }
+
+    private func drawParty(_ c: inout CTPixelCanvas, _ g: CTGameSnapshot, hits: inout [HitRegion]) -> Int {
+        let everyone = g.party + g.reserve
+        let selected = everyone.first(where: { $0.characterId == selectedMember }) ?? g.party.first
+        let twoColumns = width >= 270
+        let leftW = twoColumns ? min(width / 2, 12 * 8 + inset * 2 + 4) : width
+        let memberH = inset + line * 4 + 5
+        var y = 0
+        for m in g.party {
+            let on = m.characterId == selected?.characterId
+            c.gameWindow(0, y, leftW, memberH, lit: on)
+            for (i, l) in memberWindowLines(m).enumerated() {
+                text(&c, l, inset, y + inset - 1 + i * line, i == 1 ? hpPalette(m) : CTTheme.textWhite)
             }
-            Spacer()
+            hits.append(HitRegion(x: 0, y: y, w: leftW, h: memberH, action: .member(m.characterId)))
+            y += memberH
+        }
+        var bottom = y
+        if let sel = selected {
+            if twoColumns {
+                let h = drawStatus(&c, sel, x: leftW, y: 0, w: width - leftW)
+                bottom = max(bottom, h)
+            } else {
+                bottom += drawStatus(&c, sel, x: 0, y: bottom, w: width)
+            }
+        }
+        if !g.reserve.isEmpty {
+            bottom += drawReserve(&c, g.reserve, y: bottom, selected: selected?.characterId ?? -1, hits: &hits)
+        }
+        return bottom
+    }
+
+    /// The status page, laid out like the game's: equipment with icons, stats, EXP.
+    private func drawStatus(_ c: inout CTPixelCanvas, _ m: CTMemberInfo, x: Int, y: Int, w: Int) -> Int {
+        let cols = chars(forWidth: w)
+        func pair(_ a: String, _ av: Int, _ b: String, _ bv: Int) -> String {
+            pad(a, 5) + num(av, 3) + " " + pad(b, 6) + num(bv, 3)
+        }
+        var lines: [String] = [""]   // name / level drawn separately
+        lines.append("HP" + num(m.hp, 4) + "/" + num(m.maxHp, 4) + " MP" + num(m.mp, 3) + "/" + num(m.maxMp, 3))
+        for (icon, name) in [(m.weaponIcon, m.weapon), (m.helmetIcon, m.helmet), (m.armorIcon, m.armor), (m.accessoryIcon, m.accessory)] {
+            lines.append(CTPixelFont.icon(icon) + (name.isEmpty ? "-" : name))
+        }
+        lines.append(pair("PWR.", m.power, "ATK.", m.attack))
+        lines.append(pair("SPD.", m.speed, "DEF.", m.defense))
+        lines.append(pair("HIT", m.hit, "EV.", m.evade))
+        lines.append(pair("MAG.", m.magic, "STAM.", m.stamina))
+        lines.append(pad("M DEF.", 6) + num(m.magicDefense, 3))
+        lines.append(pad("EXP", 6) + num(m.exp, 9))
+        lines.append(pad("NEXT", 6) + num(m.expNext, 9))
+        let h = inset * 2 + line * lines.count - 1
+        c.gameWindow(x, y, w, h, lit: false)
+        let level = "LEVEL" + num(m.level, 3)
+        textRight(&c, level, right: x + w - inset, y + inset - 1)
+        text(&c, fit(m.name, max(0, cols - level.count - 1)), x + inset, y + inset - 1, CTTheme.textGold)
+        for (i, l) in lines.enumerated() where i > 0 {
+            text(&c, fit(l, cols), x + inset, y + inset - 1 + i * line)
+        }
+        return h
+    }
+
+    private func drawReserve(_ c: inout CTPixelCanvas, _ members: [CTMemberInfo], y: Int, selected: Int,
+                             hits: inout [HitRegion]) -> Int {
+        let colW = width >= 270 ? width / 2 : width
+        let perRow = width / colW
+        let rows = (members.count + perRow - 1) / perRow
+        let h = inset * 2 + line * (rows + 1) - 1
+        c.gameWindow(0, y, width, h, lit: false)
+        text(&c, "RESERVE", inset, y + inset - 1, CTTheme.textGrey)
+        for (i, m) in members.enumerated() {
+            let cx = (i % perRow) * colW
+            let cy = y + inset - 1 + line * (1 + i / perRow)
+            let pal = m.characterId == selected ? CTTheme.textGold : CTTheme.textWhite
+            text(&c, fit(pad(m.name, 6) + "LV" + num(m.level, 2), chars(forWidth: colW)), cx + inset, cy, pal)
+            hits.append(HitRegion(x: cx, y: cy - 1, w: colW, h: line + 1, action: .member(m.characterId)))
+        }
+        return h
+    }
+
+    // MARK: Battle
+
+    private func drawBattle(_ c: inout CTPixelCanvas, _ g: CTGameSnapshot, hits: inout [HitRegion]) -> Int {
+        let twoColumns = width >= 270
+        let leftW = twoColumns ? min(width / 2 + 16, 14 * 8 + inset * 2 + 4) : width
+        let memberH = inset + line * 4 + 5
+        var y = 0
+        for m in g.party {
+            let ko = m.maxHp > 0 && m.hp == 0
+            let frac = atb.fraction(id: m.characterId, value: ko ? -1 : m.atb)
+            let ready = !ko && m.atb == 0
+            c.gameWindow(0, y, leftW, memberH, lit: ready)
+            text(&c, pad(m.name, 6) + (ko ? "  KO" : ready ? "READY" : ""), inset, y + inset - 1,
+                 ko ? CTTheme.textRed : ready ? CTTheme.textGold : CTTheme.textWhite)
+            text(&c, "HP " + num(m.hp, 4) + "/" + num(m.maxHp, 4), inset, y + inset - 1 + line, hpPalette(m))
+            text(&c, "MP " + num(m.mp, 4) + "/" + num(m.maxMp, 4), inset, y + inset - 1 + line * 2)
+            gauge(&c, x: inset, y: y + inset + line * 3, w: leftW - inset * 2, frac: ko ? 0 : frac, ready: ready)
+            y += memberH
+        }
+        let enemies = g.enemies
+        let ex = twoColumns ? leftW : 0
+        let ey = twoColumns ? 0 : y
+        let ew = twoColumns ? width - leftW : width
+        let rows = max(1, enemies.count)
+        let eh = inset * 2 + line * (rows + 1) - 1
+        c.gameWindow(ex, ey, ew, eh, lit: false)
+        let left = enemies.filter { $0.hp > 0 }.count
+        text(&c, "ENEMIES", ex + inset, ey + inset - 1, CTTheme.textGrey)
+        textRight(&c, "\(left)", right: ex + ew - inset, ey + inset - 1, CTTheme.textGrey)
+        for (i, e) in enemies.enumerated() {
+            let ly = ey + inset - 1 + line * (i + 1)
+            text(&c, "\(e.slot + 1)", ex + inset, ly)
+            let barX = ex + inset + 12
+            if revealEnemyHP {
+                let numStr = num(e.hp, 5)
+                let barW = ew - inset * 2 - 12 - font.measure(numStr) - 4
+                bar(&c, x: barX, y: ly + 2, w: barW, frac: e.maxHp > 0 ? Double(e.hp) / Double(e.maxHp) : 0, color: 0xe84848)
+                textRight(&c, numStr, right: ex + ew - inset, ly)
+            } else {
+                text(&c, e.hp > 0 ? "???" : "-", barX, ly, e.hp > 0 ? CTTheme.textWhite : CTTheme.textGrey)
+            }
+        }
+        return max(y, ey + eh)
+    }
+
+    private func gauge(_ c: inout CTPixelCanvas, x: Int, y: Int, w: Int, frac: Double, ready: Bool) {
+        bar(&c, x: x, y: y + 1, w: w, frac: frac, color: ready ? 0xf8d860 : 0xd8e0f0)
+    }
+
+    private func bar(_ c: inout CTPixelCanvas, x: Int, y: Int, w: Int, frac: Double, color: UInt32) {
+        guard w > 4 else { return }
+        c.fill(x, y, w, 5, color: CTTheme.frameDark)
+        c.fill(x + 1, y + 1, w - 2, 3, color: 0x101820)
+        let fw = Int(Double(w - 2) * max(0, min(1, frac)))
+        if fw > 0 {
+            c.fill(x + 1, y + 1, fw, 3, color: color)
+            c.fill(x + 1, y + 1, fw, 1, color: CTPixelFont.blend(color, 0xffffff, 0.45))
+        }
+    }
+
+    // MARK: Items
+
+    private func drawItems(_ c: inout CTPixelCanvas, _ g: CTGameSnapshot, hits: inout [HitRegion]) -> Int {
+        let kinds = ItemKind.allCases
+        let tabH = inset + line + 4
+        let w = width / kinds.count
+        for (i, k) in kinds.enumerated() {
+            let x = i * w
+            let tw = i == kinds.count - 1 ? width - x : w
+            let on = k == itemKind
+            c.gameWindow(x, 0, tw, tabH, lit: on)
+            let label = fit(k.rawValue, chars(forWidth: tw))
+            text(&c, label, x + (tw - font.measure(label)) / 2, inset - 1, on ? CTTheme.textWhite : CTTheme.textGrey)
+            hits.append(HitRegion(x: x, y: 0, w: tw, h: tabH, action: .itemKind(k)))
+        }
+        let list = g.items.filter { ItemKind.of($0.itemId) == itemKind }
+        let cols = width >= 270 ? 2 : 1
+        let colW = (width - inset * 2) / cols
+        let rows = max(1, (list.count + cols - 1) / cols)
+        let h = inset * 2 + line * rows - 1
+        c.gameWindow(0, tabH, width, h, lit: false)
+        if list.isEmpty {
+            text(&c, "None", inset, tabH + inset - 1, CTTheme.textGrey)
+        }
+        let nameChars = max(4, colW / 8 - 4)
+        for (i, it) in list.enumerated() {
+            let x = inset + (i % cols) * colW
+            let y = tabH + inset - 1 + (i / cols) * line
+            text(&c, CTPixelFont.icon(it.icon) + fit(it.name, nameChars - (it.icon > 0 ? 1 : 0)), x, y)
+            if itemKind != .key {
+                textRight(&c, ":" + num(it.count, 2), right: x + colW - 8, y)
+            }
+        }
+        return tabH + h
+    }
+
+    // MARK: Journey
+
+    private func drawJourney(_ c: inout CTPixelCanvas, _ g: CTGameSnapshot) -> Int {
+        let cols = chars(forWidth: width)
+        var lines: [(String, (UInt32, UInt32, UInt32))] = []
+        lines.append((era.isEmpty ? "Somewhere in time" : era, CTTheme.textGold))
+        for l in wrap(g.locationName.isEmpty ? "-" : g.locationName, cols) { lines.append((l, CTTheme.textWhite)) }
+        lines.append(("", CTTheme.textWhite))
+        lines.append((pad("TIME", cols - 5) + timeString(g.playSeconds), CTTheme.textWhite))
+        lines.append((pad("GOLD", cols - 9) + num(g.gold, 8) + "G", CTTheme.textWhite))
+        lines.append((pad("ITEMS", cols - 3) + num(g.items.count, 3), CTTheme.textWhite))
+        let h1 = inset * 2 + line * lines.count - 1
+        c.gameWindow(0, 0, width, h1, lit: false)
+        for (i, l) in lines.enumerated() {
+            text(&c, fit(l.0, cols), inset, inset - 1 + i * line, l.1)
+        }
+        let everyone = g.party + g.reserve
+        let h2 = inset * 2 + line * (everyone.count + 1) - 1
+        c.gameWindow(0, h1, width, h2, lit: false)
+        text(&c, "COMPANIONS", inset, h1 + inset - 1, CTTheme.textGrey)
+        for (i, m) in everyone.enumerated() {
+            let s = pad(m.name, 6) + "LV" + num(m.level, 2) + "  PWR" + num(m.power, 3) + " MAG" + num(m.magic, 3) + " SPD" + num(m.speed, 3)
+            text(&c, fit(s, cols), inset, h1 + inset - 1 + line * (i + 1))
+        }
+        return h1 + h2
+    }
+
+    private func wrap(_ s: String, _ cols: Int) -> [String] {
+        guard cols > 0 else { return [] }
+        var out: [String] = []
+        var cur = ""
+        for word in s.split(separator: " ") {
+            let w = String(word)
+            if cur.isEmpty { cur = w }
+            else if cur.count + 1 + w.count <= cols { cur += " " + w }
+            else { out.append(cur); cur = w }
+        }
+        if !cur.isEmpty { out.append(cur) }
+        return out.map { fit($0, cols) }
+    }
+
+    // MARK: Title
+
+    private mutating func drawTitle(_ c: inout CTPixelCanvas) {
+        let cols = chars(forWidth: min(width, 260))
+        let lines: [(String, (UInt32, UInt32, UInt32))] = [
+            ("CHRONO DUO", CTTheme.textGold),
+            ("", CTTheme.textWhite),
+            ("Start a new game or", CTTheme.textWhite),
+            ("continue a save.", CTTheme.textWhite),
+            ("", CTTheme.textWhite),
+            ("Your party, items and", CTTheme.textGrey),
+            ("journey appear here.", CTTheme.textGrey),
+        ]
+        let w = min(width, max(cols, 22) * 8 + inset * 2)
+        let h = inset * 2 + line * lines.count - 1
+        let x = (width - w) / 2
+        let y = max(0, (height - h) / 2)
+        c.gameWindow(x, y, w, h, lit: true)
+        for (i, l) in lines.enumerated() {
+            let s = fit(l.0, chars(forWidth: w))
+            text(&c, s, x + (w - font.measure(s)) / 2, y + inset - 1 + i * line, l.1)
         }
     }
 }

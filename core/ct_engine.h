@@ -85,6 +85,9 @@ class Engine {
   const Snapshot& snapshot() const { return snap_; }
   std::string itemName(int id) const;
   std::string techName(int id) const;
+  int itemIcon(int id) const;                 // the icon glyph code in front of the item's name (0 none)
+  // The game's 8x8 menu font: 256 glyphs x 16 bytes (2bpp), indexed by text code.
+  std::vector<uint8_t> menuFont() const;
   static const char* locationName(int id);
 
   // Fast-forward: the frontend runs extra frames per refresh while on.
