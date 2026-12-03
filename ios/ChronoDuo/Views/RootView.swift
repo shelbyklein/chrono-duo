@@ -602,26 +602,32 @@ struct RootView: View {
     }
 
     private func topScreenContainer(holdJoystick: Bool) -> some View {
-        ZStack {
-            Color.black
-            topScreenView
-            if holdJoystick || session.controlMode != .controllerOnly {
-                GameTouchSurface(
-                    bridge: session.bridge,
-                    isFieldIdle: session.isFieldIdle,
-                    holdJoystickMode: holdJoystick,
-                    gameAspect: session.topAspectRatio,
-                    walkTarget: session.walkTarget,
-                    onHoldButton: { btn, down in
-                        session.gamepad.setButton(btn, down: down)
-                    },
-                    onPulseButton: { btn in
-                        session.gamepad.pulseButton(btn)
-                    },
-                    onInputActivity: {
-                        session.noteInputActivity()
-                    }
-                )
+        GeometryReader { geo in
+            ZStack {
+                Color.black
+                topScreenView
+                if holdJoystick || session.controlMode != .controllerOnly {
+                    GameTouchSurface(
+                        bridge: session.bridge,
+                        isFieldIdle: session.isFieldIdle,
+                        holdJoystickMode: holdJoystick,
+                        gameAspect: session.topAspectRatio,
+                        walkTarget: session.walkTarget,
+                        onHoldButton: { btn, down in
+                            session.gamepad.setButton(btn, down: down)
+                        },
+                        onPulseButton: { btn in
+                            session.gamepad.pulseButton(btn)
+                        },
+                        onInputActivity: {
+                            session.noteInputActivity()
+                        }
+                    )
+                }
+            }
+            .frame(width: geo.size.width, height: geo.size.height)
+            .onChange(of: geo.size, initial: true) { _, newSize in
+                session.noteTopContainerSize(newSize)
             }
         }
     }
@@ -781,6 +787,8 @@ struct RootView: View {
                         }
                     }
                     .pickerStyle(.segmented)
+
+                    Toggle("Widescreen", isOn: $session.widescreen)
 
                     Toggle("Game on Bottom", isOn: $session.swapScreens)
 

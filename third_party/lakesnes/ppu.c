@@ -95,6 +95,9 @@ Ppu* ppu_init(Snes* snes) {
   memset(ppu->winEdgesPrev, 0, sizeof(ppu->winEdgesPrev));
   ppu->frameStartHook = NULL;
   ppu->frameStartUser = NULL;
+  ppu->wideTileHook = NULL;
+  ppu->wideTileUser = NULL;
+  memset(ppu->wideClipLine, 0, sizeof(ppu->wideClipLine));
   ppu->snapSrc = NULL;
   ppu->skipRender = false;
   ppu->lineFast = false;
@@ -369,7 +372,11 @@ static void ppu_handlePixel(Ppu* ppu, int x, int y) {
     // shows its backdrop colour there, and on fixed screens it is often a bright one
     // (the field map is laid out for the wide view, and a one-colour frame is a fade or
     // flash, so those keep the backdrop colour)
-    if((x < 0 || x > 255) && mainLayer == 5 && !ppu->bgLayer[0].tilemapWider && !ppu->wideBackdrop) { r = g = b = 0; }
+    if((x < 0 || x > 255) && ppu->wideClipLine[x + PPU_WIDE_MAX]) {
+      r = g = b = 0;
+    } else if((x < 0 || x > 255) && mainLayer == 5 && !ppu->bgLayer[0].tilemapWider && !ppu->wideBackdrop) {
+      r = g = b = 0;
+    }
     bool colorWindowState = ppu->winAny[5] && ppu->winLine[5][x + PPU_WIDE_MAX];
     if(
       ppu->clipMode == 3 ||
@@ -607,13 +614,41 @@ static int ppu_getPixelForBgLayerUncached(Ppu* ppu, int x, int y, int layer, boo
 // pass. Neighbouring pixels share a tile row, so decode its 8 pixels once and serve the
 // rest from a small per-layer cache, cleared every line (VRAM and registers only change
 // between lines in practice; any VRAM write clears it too).
+// Decode one 8-pixel tile row for a given SNES tilemap word into pix[8] + prio.
+static inline void ppu_decodeTileWord(Ppu* ppu, int layer, uint16_t tile, int x0, int y, uint16_t pix[8], int* outPrio) {
+  bool wideTiles = ppu->bgLayer[layer].bigTiles || ppu->mode == 5 || ppu->mode == 6;
+  *outPrio = (tile & 0x2000) ? 1 : 0;
+  int paletteNum = (tile & 0x1c00) >> 10;
+  int row = (tile & 0x8000) ? 7 - (y & 0x7) : (y & 0x7);
+  bool hflip = tile & 0x4000;
+  int tileNum = tile & 0x3ff;
+  if(wideTiles && (((bool) (x0 & 8)) ^ hflip)) tileNum += 1;
+  if(ppu->bgLayer[layer].bigTiles && (((bool) (y & 8)) ^ ((bool) (tile & 0x8000)))) tileNum += 0x10;
+  int bitDepth = bitDepthsPerMode[ppu->mode][layer];
+  if(ppu->mode == 0) paletteNum += 8 * layer;
+  int base = ppu->bgLayer[layer].tileAdr + ((tileNum & 0x3ff) * 4 * bitDepth) + row;
+  uint16_t p1 = ppu->vram[base & 0x7fff];
+  uint16_t p2 = bitDepth > 2 ? ppu->vram[(base + 8) & 0x7fff] : 0;
+  uint16_t p3 = bitDepth > 4 ? ppu->vram[(base + 16) & 0x7fff] : 0;
+  uint16_t p4 = bitDepth > 4 ? ppu->vram[(base + 24) & 0x7fff] : 0;
+  int paletteSize = bitDepth > 4 ? 256 : bitDepth > 2 ? 16 : 4;
+  uint64_t px8 = planeSpread[p1 & 0xff] | planeSpread[p1 >> 8] << 1
+               | planeSpread[p2 & 0xff] << 2 | planeSpread[p2 >> 8] << 3
+               | planeSpread[p3 & 0xff] << 4 | planeSpread[p3 >> 8] << 5
+               | planeSpread[p4 & 0xff] << 6 | planeSpread[p4 >> 8] << 7;
+  if(hflip) px8 = __builtin_bswap64(px8);
+  int palBase = paletteSize * paletteNum;
+  for(int i = 0; i < 8; i++) {
+    int pixel = (int)((px8 >> (8 * i)) & 0xff);
+    pix[i] = pixel == 0 ? 0 : palBase + pixel;
+  }
+}
+
 static int ppu_getPixelForBgLayer(Ppu* ppu, int x, int y, int layer, bool priority) {
   struct BgCache* bc = &ppu->bgCache[layer];
   int kx = x >> 3;
   if(bc->gen != ppu->bgCacheGen || bc->kx != kx || bc->ky != y) {
     bc->gen = ppu->bgCacheGen; bc->kx = kx; bc->ky = y;
-    // Same address logic as the per-pixel version, done once for the 8-pixel span
-    // (an 8-aligned span never crosses a tile, also with 16-wide tiles).
     int x0 = x & ~7;
     bool wideTiles = ppu->bgLayer[layer].bigTiles || ppu->mode == 5 || ppu->mode == 6;
     int tileBitsX = wideTiles ? 4 : 3;
@@ -628,33 +663,7 @@ static int ppu_getPixelForBgLayer(Ppu* ppu, int x, int y, int layer, bool priori
       uint16_t sw = ppu->bg3CellSwap[((y >> 3) & 31) * 32 + ((x0 >> 3) & 31)];
       if(sw) tile = sw;
     }
-    bc->prio = (tile & 0x2000) ? 1 : 0;
-    int paletteNum = (tile & 0x1c00) >> 10;
-    int row = (tile & 0x8000) ? 7 - (y & 0x7) : (y & 0x7);
-    bool hflip = tile & 0x4000;
-    int tileNum = tile & 0x3ff;
-    if(wideTiles && (((bool) (x0 & 8)) ^ hflip)) tileNum += 1;
-    if(ppu->bgLayer[layer].bigTiles && (((bool) (y & 8)) ^ ((bool) (tile & 0x8000)))) tileNum += 0x10;
-    int bitDepth = bitDepthsPerMode[ppu->mode][layer];
-    if(ppu->mode == 0) paletteNum += 8 * layer;
-    int base = ppu->bgLayer[layer].tileAdr + ((tileNum & 0x3ff) * 4 * bitDepth) + row;
-    uint16_t p1 = ppu->vram[base & 0x7fff];
-    uint16_t p2 = bitDepth > 2 ? ppu->vram[(base + 8) & 0x7fff] : 0;
-    uint16_t p3 = bitDepth > 4 ? ppu->vram[(base + 16) & 0x7fff] : 0;
-    uint16_t p4 = bitDepth > 4 ? ppu->vram[(base + 24) & 0x7fff] : 0;
-    int paletteSize = bitDepth > 4 ? 256 : bitDepth > 2 ? 16 : 4;
-    // Planar to one byte per pixel, eight at a time: planeSpread[v] puts bit 7-i of v in
-    // byte i (the leftmost pixel first); a flipped tile reads its bytes backwards.
-    uint64_t px8 = planeSpread[p1 & 0xff] | planeSpread[p1 >> 8] << 1
-                 | planeSpread[p2 & 0xff] << 2 | planeSpread[p2 >> 8] << 3
-                 | planeSpread[p3 & 0xff] << 4 | planeSpread[p3 >> 8] << 5
-                 | planeSpread[p4 & 0xff] << 6 | planeSpread[p4 >> 8] << 7;
-    if(hflip) px8 = __builtin_bswap64(px8);
-    int palBase = paletteSize * paletteNum;
-    for(int i = 0; i < 8; i++) {
-      int pixel = (int)((px8 >> (8 * i)) & 0xff);
-      bc->pix[i] = pixel == 0 ? 0 : palBase + pixel;
-    }
+    ppu_decodeTileWord(ppu, layer, tile, x0, y, bc->pix, &bc->prio);
   }
   if(bc->prio != (priority ? 1 : 0)) return 0;
   return bc->pix[x & 7];
@@ -790,6 +799,10 @@ static void ppu_prepareLine(Ppu* ppu, int y) {
     }
     ppu->fastDirect = ppu->directColor;
   }
+  if(extra > 0) {
+    memset(ppu->wideClipLine + PPU_WIDE_MAX - extra, 0, extra);
+    memset(ppu->wideClipLine + PPU_WIDE_MAX + 256, 0, extra);
+  }
   for(int l = 0; l < 4; l++) {
     BgLayer* bl = &ppu->bgLayer[l];
     ppu->bgLineOk[l] = simpleMode && l < layers && !(bl->mosaicEnabled && ppu->mosaicSize > 1) &&
@@ -802,8 +815,34 @@ static void ppu_prepareLine(Ppu* ppu, int y) {
     int hs = bl->hScroll;
     int ly = (y + bl->vScroll) & 0x3ff;
     uint16_t* out = ppu->bgLine[l] + PPU_WIDE_MAX;
+    int lastSpan = -999999;
+    int lastWideTile = -1;
+    uint16_t widePix[8] = {0};
+    int widePrio = 0;
     for(int x = -extra; x < 256 + extra; x++) {
-      if((x < 0 || x > 255) && !bl->tilemapWider && !(ppu->wideWrap & (1 << l))) { out[x] = 0; continue; }
+      if(x < 0 || x > 255) {
+        if(ppu->wideTileHook) {
+          int sx = x + hs;
+          int span = sx >= 0 ? (sx >> 3) : -(((-sx) + 7) >> 3);
+          if(span != lastSpan) {
+            lastSpan = span;
+            lastWideTile = ppu->wideTileHook(ppu->wideTileUser, l, x, y);
+            if(lastWideTile >= 0) {
+              ppu_decodeTileWord(ppu, l, (uint16_t)lastWideTile, sx & ~7, ly, widePix, &widePrio);
+            }
+          }
+          if(lastWideTile == -2) {
+            out[x] = 0;
+            if(l == 0) ppu->wideClipLine[x + PPU_WIDE_MAX] = 1;
+            continue;
+          }
+          if(lastWideTile >= 0) {
+            out[x] = (uint16_t)(widePix[sx & 7] | (widePrio << 15));
+            continue;
+          }
+        }
+        if(!bl->tilemapWider && !(ppu->wideWrap & (1 << l))) { out[x] = 0; continue; }
+      }
       if(l == ppu->textLayer && ppu->bg3Mask && x >= ppu->bg3MaskX0 && x < ppu->bg3MaskX1 &&
          y - 1 >= ppu->bg3MaskY0 && y - 1 < ppu->bg3MaskY1) { out[x] = 0; continue; }
       // cells of the tilemap itself (scroll included), so a hidden window's cells line up exactly

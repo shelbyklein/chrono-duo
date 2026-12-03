@@ -164,7 +164,7 @@ NSString *ns(const std::string &s) { return [NSString stringWithUTF8String:s.c_s
     std::atomic<bool> _hasWalkTarget;
     std::atomic<float> _walkTargetNormX, _walkTargetNormY;
     std::atomic<bool> _fastForward;
-    std::atomic<int> _topW, _topH;
+    std::atomic<int> _topW, _topH, _topExtra;
     std::atomic<uint64_t> _topGen, _snapGen;
     std::atomic<int64_t> _lastMotionMs;
 
@@ -236,6 +236,7 @@ NSString *ns(const std::string &s) { return [NSString stringWithUTF8String:s.c_s
         for (int i = 0; i < 5; i++) _navHeld[i] = false;
         _topW.store(256);
         _topH.store(224);
+        _topExtra.store(0);
         _topGen.store(0);
         _snapGen.store(0);
         _lastMotionMs.store(0);
@@ -284,6 +285,7 @@ NSString *ns(const std::string &s) { return [NSString stringWithUTF8String:s.c_s
             return NO;
         }
         _engine->setFastForwardToggle(_fastForward.load(std::memory_order_relaxed));
+        _engine->setWidescreen(_topExtra.load(std::memory_order_relaxed));
         _topW.store(_engine->topW(), std::memory_order_relaxed);
         _topH.store(_engine->topH(), std::memory_order_relaxed);
         std::lock_guard<std::mutex> s(_snapLock);
@@ -518,6 +520,16 @@ NSString *ns(const std::string &s) { return [NSString stringWithUTF8String:s.c_s
 - (void)setFastForwardSpeed:(NSInteger)speed {
     std::lock_guard<std::mutex> g(_engineLock);
     if (_engine) _engine->setFastForwardSpeed(static_cast<int>(speed));
+}
+
+- (void)setTopExtraColumns:(NSInteger)extraColumns {
+    int clamped = std::clamp(static_cast<int>(extraColumns), 0, 96);
+    _topExtra.store(clamped, std::memory_order_relaxed);
+    std::lock_guard<std::mutex> g(_engineLock);
+    if (_engine) {
+        _engine->setWidescreen(clamped);
+        _topW.store(_engine->topW(), std::memory_order_relaxed);
+    }
 }
 
 - (void)setOverclock:(BOOL)enabled {

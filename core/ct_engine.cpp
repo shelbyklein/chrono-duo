@@ -103,6 +103,8 @@ bool Engine::loadRom(const uint8_t* data, size_t size, const std::string& saveDi
   }
   snes_setPixelFormat(snes_, pixelFormatXRGB);
   snes_->ppu->wideExtra = wideExtra_;
+  snes_->ppu->wideTileHook = &Engine::wideTileCallback;
+  snes_->ppu->wideTileUser = this;
   snes_->ppu->noStdOutput = true;
   snes_->overclock = false;   // never on: CT's sound driver uploads break and the music goes silent
   saveDir_ = saveDir;
@@ -141,6 +143,90 @@ void Engine::setWidescreen(int extra) {
   topW_ = 256 + 2 * wideExtra_;
   top_.assign((size_t)topW_ * 224, 0);
   if (snes_) snes_->ppu->wideExtra = wideExtra_;
+}
+
+int Engine::wideTileCallback(void* user, int layer, int screenX, int screenY) {
+  return static_cast<const Engine*>(user)->wideTile(layer, screenX, screenY);
+}
+
+int Engine::wideTile(int layer, int screenX, int screenY) const {
+  if (!snes_ || !snes_->ppu || !snap_.inGame) return -2;
+  const Ppu* ppu = snes_->ppu;
+  if (ppu->mode != 1) return -2;
+  const BgLayer& bg0 = ppu->bgLayer[0];
+  // Menus, title, load screen, and fixed overlays use a 32-wide tilemap (e.g. 0x5800).
+  if (!bg0.tilemapWider || bg0.tilemapAdr != 0x6000) return -2;
+  const uint8_t* r = snes_->ram;
+
+  // Overworld map: 96x64 metatiles (1536x1024 px, wraps seamlessly).
+  const bool isOverworld = snap_.location >= 0x1F0 && snap_.location <= 0x1F7;
+  if (isOverworld) {
+    if (layer == 2) return -1;  // BG3 weather/clouds tile natively across wide margins
+    if (layer > 1) return -2;
+    const int rawX = r[ram::kWorldCamX] | (r[ram::kWorldCamX + 1] << 8);
+    const int rawY = r[ram::kWorldCamY] | (r[ram::kWorldCamY + 1] << 8);
+    const int hs = ppu->bgLayer[layer].hScroll;
+    const int vs = ppu->bgLayer[layer].vScroll;
+    const int dx = ((hs - rawX + 512) & 1023) - 512;
+    const int dy = ((vs - rawY + 512) & 1023) - 512;
+    int wx = (rawX + dx + screenX) % 1536;
+    if (wx < 0) wx += 1536;
+    int wy = (rawY + dy + screenY) % 1024;
+    if (wy < 0) wy += 1024;
+    const int tx = wx >> 3, ty = wy >> 3;
+    const int mx = tx >> 1, my = ty >> 1;
+    const uint32_t gridBase = (layer == 0) ? 0x4000u : 0x5800u;
+    const uint32_t metaBase = (layer == 0) ? 0x3000u : 0x3800u;
+    const int mid = r[gridBase + (uint32_t)my * 96u + (uint32_t)mx];
+    const uint32_t off = metaBase + (uint32_t)mid * 8u + (uint32_t)((ty & 1) * 4) + (uint32_t)((tx & 1) * 2);
+    return r[off] | (r[off + 1] << 8);
+  }
+
+  // Interior / Field map (including in-field battles).
+  if (layer > 2) return -2;
+  const BgLayer& bl = ppu->bgLayer[layer];
+  if (!bl.tilemapWider) return -2;
+  // BG3 on field is either a map layer (tilemap at 0x7000, tiles at 0x5000) or a dialogue/battle HUD.
+  if (layer == 2 && (bl.tilemapAdr != 0x7000 || bl.tileAdr != 0x5000)) return -2;
+
+  const bool independentBg2 = (layer == 1) && (bl.hScroll != bg0.hScroll || bl.vScroll != bg0.vScroll);
+  int baseTx = independentBg2 ? r[0x1D12] : r[0x1D0A];
+  int baseTy = independentBg2 ? r[0x1D16] : r[0x1D0E];
+  const int fineX = bl.hScroll & 7;
+  const int fineY = bl.vScroll & 7;
+  // Sync against any 1-frame scroll delta between PPU hScroll and DP $1D9D (for BG1 / locked BG2).
+  if (!independentBg2 && layer < 2) {
+    const int vramCol = (bl.hScroll >> 3) & 63;
+    const int dpCol = r[0x1D9D] & 63;
+    const int dCol = ((vramCol - dpCol + 32) & 63) - 32;
+    if (dCol >= -2 && dCol <= 2) baseTx += dCol;
+  }
+
+  const int maskX = r[0x1D1E + layer * 2];
+  const int maskY = r[0x1D1F + layer * 2];
+  if (maskX == 0 || maskY == 0) return -2;
+  const int maxPxX = (maskX + 1) * 16;
+  const int maxPxY = (maskY + 1) * 16;
+  const int wx = (baseTx << 3) + fineX + screenX;
+  const int wy = (baseTy << 3) + fineY + screenY;
+  if (wx < 0 || wx >= maxPxX || wy < 0 || wy >= maxPxY) return -2;
+
+  const int tx = wx >> 3, ty = wy >> 3;
+  const int mx = (tx >> 1) & maskX;
+  const int my = (ty >> 1) & maskY;
+  const uint32_t idx = ((uint32_t)my << 8) | (uint32_t)mx;
+  int mid = 0;
+  uint32_t metaBase = 0xB000u;
+  if (layer == 0) {
+    mid = r[0x3000 + idx] | ((r[0x30C0 + idx] & 1) << 8);
+  } else if (layer == 1) {
+    mid = r[0x3040 + idx] | (((r[0x30C0 + idx] >> 1) & 1) << 8);
+  } else {
+    mid = r[0x3080 + idx];
+    metaBase = 0xC000u;
+  }
+  const uint32_t off = metaBase + (uint32_t)mid * 8u + (uint32_t)((ty & 1) * 4) + (uint32_t)((tx & 1) * 2);
+  return r[off] | (r[off + 1] << 8);
 }
 
 void Engine::setOverclock(bool on) {
@@ -261,7 +347,7 @@ void Engine::playerPos(int& worldX, int& worldY, int& screenX, int& screenY) con
     worldY = ram16(ram::kWorldLeadY);
     int cx = ram16(ram::kWorldCamX);
     int cy = ram16(ram::kWorldCamY);
-    screenX = std::clamp(worldX - cx, 0, topW_ - 1);
+    screenX = std::clamp(worldX - cx + wideExtra_, 0, topW_ - 1);
     screenY = std::clamp(worldY - cy, 0, 223);
   } else {
     worldX = ram16(ram::kFieldLeadX);
@@ -271,7 +357,7 @@ void Engine::playerPos(int& worldX, int& worldY, int& screenX, int& screenY) con
     int sx = (worldX - hs) & 0xFF;
     int sy = (worldY - vs) & 0xFF;
     if (sy >= 240) sy -= 256;
-    screenX = std::clamp(sx, 0, topW_ - 1);
+    screenX = std::clamp(sx + wideExtra_, 0, topW_ - 1);
     screenY = std::clamp(sy, 0, 223);
   }
 }
@@ -368,14 +454,17 @@ void Engine::readState() {
   }
   s.inGame = s.party[0] >= 0 && s.chars[s.party[0]].maxHp > 0 && s.chars[s.party[0]].maxHp < 10000 &&
              s.chars[s.party[0]].level > 0;
-  const uint8_t mode = r[ram::kGameMode];
-  const bool inMenu = (mode == 0x04 || mode == 0x30);
+  const bool mapActive = snes_ && snes_->ppu && snes_->ppu->mode == 1 &&
+                         snes_->ppu->bgLayer[0].tilemapWider &&
+                         snes_->ppu->bgLayer[0].tilemapAdr == 0x6000;
+  const bool inMenu = s.inGame && !battle && !mapActive && snes_ && snes_->ppu &&
+                      snes_->ppu->bgLayer[0].tilemapAdr == 0x5800;
   if (!s.inGame) s.scene = Scene::Title;
   else if (battle) s.scene = Scene::Battle;
   else if (inMenu) s.scene = Scene::Menu;
   else if (s.location >= 0x1F0 && s.location <= 0x1F7) s.scene = Scene::WorldMap;
   else s.scene = Scene::Field;
-  s.fieldIdle = s.inGame && !battle && (mode == 0x03 || mode == 0x2E);
+  s.fieldIdle = s.inGame && !battle && mapActive;
 }
 
 // ---------------------------------------------------------------------------

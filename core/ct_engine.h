@@ -128,6 +128,8 @@ class Engine {
   uint16_t ram16(uint32_t adr) const;
 
  private:
+  static int wideTileCallback(void* user, int layer, int screenX, int screenY);
+  int wideTile(int layer, int screenX, int screenY) const;
   void readState();
   std::string decodeText(const uint8_t* p, int len) const;
   std::string statePath(int slot) const;

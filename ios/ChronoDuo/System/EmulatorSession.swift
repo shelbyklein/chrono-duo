@@ -73,6 +73,13 @@ final class EmulatorSession {
     var game: CTGameSnapshot? = nil
     var companionTab: CompanionTab = .party
     var companionScrollRequest = 0   // +1 / -1 nudges from the controller's right stick
+    var widescreen: Bool {
+        didSet {
+            UserDefaults.standard.set(widescreen, forKey: "ChronoWidescreen")
+            updateTopExtraColumns()
+        }
+    }
+
     var revealEnemyHP: Bool {
         didSet { UserDefaults.standard.set(revealEnemyHP, forKey: "ChronoRevealEnemyHP") }
     }
@@ -111,6 +118,8 @@ final class EmulatorSession {
     private var idleSleepAllowed = false
     private var bannerTask: Task<Void, Never>?
     private var lastSnapshotGen: UInt64 = 0
+    private var lastTopContainerSize: CGSize = .zero
+    private var appliedExtraColumns: Int = -1
     private var tick = 0
 
     private var documentsDir: URL {
@@ -128,6 +137,7 @@ final class EmulatorSession {
         }
         swapScreens = d.bool(forKey: "ChronoSwapScreens")
         fastForwardSpeed = d.object(forKey: "ChronoFFSpeed") as? Int ?? 3
+        widescreen = d.object(forKey: "ChronoWidescreen") as? Bool ?? true
         revealEnemyHP = d.bool(forKey: "ChronoRevealEnemyHP")
         if let t = d.string(forKey: "ChronoCompanionTab"), let tab = CompanionTab(rawValue: t) {
             companionTab = tab   // dev: -ChronoCompanionTab items
@@ -238,6 +248,8 @@ final class EmulatorSession {
         ensureDirectories()
         guard bridge.start(withROMPath: url.path, saveDirectory: savesDir.path) else { return false }
         bridge.setFastForwardSpeed(fastForwardSpeed)
+        appliedExtraColumns = -1
+        updateTopExtraColumns()
         if bridge.resumeAvailable() && bridge.resumeSuspended() {
             showBanner("Picked up where you left off.")
         }
@@ -336,6 +348,29 @@ final class EmulatorSession {
 
     func refreshStateSlots() {
         stateSlotsUsed = (0..<3).map { bridge.hasStateSlot($0) }
+    }
+
+    func noteTopContainerSize(_ size: CGSize) {
+        guard size.width > 10, size.height > 10 else { return }
+        if abs(size.width - lastTopContainerSize.width) > 1 || abs(size.height - lastTopContainerSize.height) > 1 {
+            lastTopContainerSize = size
+            updateTopExtraColumns()
+        }
+    }
+
+    private func updateTopExtraColumns() {
+        let extra: Int
+        if !widescreen || lastTopContainerSize.width <= 10 || lastTopContainerSize.height <= 10 {
+            extra = 0
+        } else {
+            let aspect = lastTopContainerSize.width / lastTopContainerSize.height
+            let targetW = Int((224.0 * aspect).rounded())
+            extra = max(0, min(96, (targetW - 256) / 2))
+        }
+        guard extra != appliedExtraColumns else { return }
+        appliedExtraColumns = extra
+        bridge.setTopExtraColumns(extra)
+        topWidth = 256 + 2 * extra
     }
 
     func toggleFastForward() {

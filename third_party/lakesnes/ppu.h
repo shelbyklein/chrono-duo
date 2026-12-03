@@ -174,6 +174,11 @@ struct Ppu {
   int briLutFor;
   void (*frameStartHook)(void* user);   // called as each picture starts (line 1)
   void* frameStartUser;
+  // Optional widescreen margin tile provider (screen x < 0 or x >= 256):
+  // returns >= 0 for a SNES tilemap word, -1 to use native VRAM, -2 to blank/clip to black.
+  int (*wideTileHook)(void* user, int layer, int screenX, int screenY);
+  void* wideTileUser;
+  uint8_t wideClipLine[PPU_WIDE_W];
   uint8_t wideWrap;     // BG layers (bit per layer) allowed to wrap into the margins (battle backgrounds)
   bool wideBackdrop;    // the frame is one colour (a fade/flash): margins show the backdrop too
   uint8_t textLayer;    // the layer the BG3 masks above hide (2 = BG3; 0 = BG1 in the game's mode-0 battles)
