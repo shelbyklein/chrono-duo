@@ -22,6 +22,42 @@ enum ControlMode: String, CaseIterable, Identifiable {
     }
 }
 
+enum CRTFilter: String, CaseIterable, Identifiable {
+    case off       = "off"
+    case pvm       = "pvm"
+    case trinitron = "trinitron"
+    case tv        = "tv"
+
+    var id: String { rawValue }
+
+    var shortLabel: String {
+        switch self {
+        case .off:       return "OFF"
+        case .pvm:       return "PVM"
+        case .trinitron: return "CRT"
+        case .tv:        return "TV"
+        }
+    }
+
+    var label: String {
+        switch self {
+        case .off:       return "Off"
+        case .pvm:       return "PVM"
+        case .trinitron: return "Trinitron"
+        case .tv:        return "Curved TV"
+        }
+    }
+
+    var shaderMode: Int32 {
+        switch self {
+        case .off:       return 0
+        case .pvm:       return 1
+        case .trinitron: return 2
+        case .tv:        return 3
+        }
+    }
+}
+
 enum CompanionTab: String, CaseIterable, Identifiable {
     case party, items, tech, order, config, save
     var id: String { rawValue }
@@ -77,6 +113,12 @@ final class EmulatorSession {
         didSet {
             UserDefaults.standard.set(widescreen, forKey: "ChronoWidescreen")
             updateTopExtraColumns()
+        }
+    }
+
+    var crtFilter: CRTFilter {
+        didSet {
+            UserDefaults.standard.set(crtFilter.rawValue, forKey: "ChronoCRTFilter")
         }
     }
 
@@ -145,6 +187,11 @@ final class EmulatorSession {
         swapScreens = d.bool(forKey: "ChronoSwapScreens")
         fastForwardSpeed = d.object(forKey: "ChronoFFSpeed") as? Int ?? 3
         widescreen = d.object(forKey: "ChronoWidescreen") as? Bool ?? true
+        if let raw = d.string(forKey: "ChronoCRTFilter"), let saved = CRTFilter(rawValue: raw) {
+            crtFilter = saved
+        } else {
+            crtFilter = .pvm
+        }
         autoRun = d.bool(forKey: "ChronoAutoRun")
         revealEnemyHP = d.bool(forKey: "ChronoRevealEnemyHP")
         if let t = d.string(forKey: "ChronoCompanionTab"), let tab = CompanionTab(rawValue: t) {

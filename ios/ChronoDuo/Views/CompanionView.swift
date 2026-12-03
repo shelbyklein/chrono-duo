@@ -102,6 +102,9 @@ struct CompanionView: View {
         case .setWidescreen(let on):
             session.widescreen = on
             session.haptics.play(.tick)
+        case .setCRTFilter(let filter):
+            session.crtFilter = filter
+            session.haptics.play(.tick)
         case .setAutoRun(let on):
             session.autoRun = on
             session.haptics.play(.tick)
@@ -126,6 +129,7 @@ struct CompanionView: View {
                                   itemKind: itemKind, techKind: techKind,
                                   revealEnemyHP: session.revealEnemyHP,
                                   widescreen: session.widescreen,
+                                  crtFilter: session.crtFilter,
                                   autoRun: session.autoRun,
                                   controlMode: session.controlMode,
                                   fastForwardSpeed: session.fastForwardSpeed,
@@ -154,6 +158,7 @@ enum HitAction {
     case setFastForwardSpeed(Int)
     case setRevealEnemyHP(Bool)
     case setWidescreen(Bool)
+    case setCRTFilter(CRTFilter)
     case setAutoRun(Bool)
     case setSwapScreens(Bool)
     case openQuickMenu
@@ -246,6 +251,7 @@ private struct CompanionRenderer {
     let techKind: TechKind
     let revealEnemyHP: Bool
     let widescreen: Bool
+    let crtFilter: CRTFilter
     let autoRun: Bool
     let controlMode: ControlMode
     let fastForwardSpeed: Int
@@ -260,7 +266,7 @@ private struct CompanionRenderer {
     private let line = 10
 
     init(width: Int, height: Int, game: CTGameSnapshot?, tab: CompanionTab, selectedMember: Int,
-         itemKind: ItemKind, techKind: TechKind, revealEnemyHP: Bool, widescreen: Bool, autoRun: Bool,
+         itemKind: ItemKind, techKind: TechKind, revealEnemyHP: Bool, widescreen: Bool, crtFilter: CRTFilter, autoRun: Bool,
          controlMode: ControlMode, fastForwardSpeed: Int, swapScreens: Bool, stateSlotsUsed: [Bool],
          era: String, scroll: Int, atb: AtbTracker) {
         self.width = width
@@ -272,6 +278,7 @@ private struct CompanionRenderer {
         self.techKind = techKind
         self.revealEnemyHP = revealEnemyHP
         self.widescreen = widescreen
+        self.crtFilter = crtFilter
         self.autoRun = autoRun
         self.controlMode = controlMode
         self.fastForwardSpeed = fastForwardSpeed
@@ -882,6 +889,7 @@ private struct CompanionRenderer {
             ("ON", widescreen, .setWidescreen(true)),
             ("OFF", !widescreen, .setWidescreen(false)),
         ])
+        optionRow("CRT", choices: CRTFilter.allCases.map { ($0.shortLabel, crtFilter == $0, .setCRTFilter($0)) })
         optionRow("AUTO RUN", choices: [
             ("ON", autoRun, .setAutoRun(true)),
             ("OFF", !autoRun, .setAutoRun(false)),

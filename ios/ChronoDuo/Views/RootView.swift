@@ -688,7 +688,7 @@ struct RootView: View {
     }
 
     private var topScreenView: some View {
-        ScreenMetalView(bridge: session.bridge)
+        ScreenMetalView(bridge: session.bridge, crtFilter: session.crtFilter)
             .aspectRatio(session.topAspectRatio, contentMode: .fit)
             .opacity(session.isDimmed ? 0.35 : 1)
     }
@@ -844,6 +844,13 @@ struct RootView: View {
                     .pickerStyle(.segmented)
 
                     Toggle("Widescreen", isOn: $session.widescreen)
+
+                    Picker("CRT Filter", selection: $session.crtFilter) {
+                        ForEach(CRTFilter.allCases) { f in
+                            Text(f.shortLabel).tag(f)
+                        }
+                    }
+                    .pickerStyle(.segmented)
 
                     Toggle("Permanent Run", isOn: $session.autoRun)
 
