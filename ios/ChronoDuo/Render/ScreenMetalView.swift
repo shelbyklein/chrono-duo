@@ -6,9 +6,10 @@ import UIKit
 struct ScreenMetalView: UIViewRepresentable {
     let bridge: CTEngineBridge
     let crtFilter: CRTFilter
+    let crtFlags: Int32
 
     func makeCoordinator() -> Coordinator {
-        Coordinator(bridge: bridge, crtMode: crtFilter.shaderMode)
+        Coordinator(bridge: bridge, crtMode: crtFilter.shaderMode, crtFlags: crtFlags)
     }
 
     func makeUIView(context: Context) -> MTKView {
@@ -28,6 +29,7 @@ struct ScreenMetalView: UIViewRepresentable {
 
     func updateUIView(_ uiView: MTKView, context: Context) {
         context.coordinator.crtMode = crtFilter.shaderMode
+        context.coordinator.crtFlags = crtFlags
     }
 
     struct ScreenUniforms {
@@ -38,11 +40,14 @@ struct ScreenMetalView: UIViewRepresentable {
         var useMask: Int32
         var dimmed: Int32
         var crtMode: Int32
+        var crtFlags: Int32
+        var pad: Int32 = 0
     }
 
     final class Coordinator: NSObject, MTKViewDelegate {
         private let bridge: CTEngineBridge
         var crtMode: Int32
+        var crtFlags: Int32
 
         private var device: MTLDevice?
         private var queue: MTLCommandQueue?
@@ -60,9 +65,10 @@ struct ScreenMetalView: UIViewRepresentable {
         private var currentUseMask: Int32 = 0
         private var currentDimmed: Int32 = 0
 
-        init(bridge: CTEngineBridge, crtMode: Int32) {
+        init(bridge: CTEngineBridge, crtMode: Int32, crtFlags: Int32) {
             self.bridge = bridge
             self.crtMode = crtMode
+            self.crtFlags = crtFlags
         }
 
         private static let shaderSource = """
@@ -82,6 +88,8 @@ struct ScreenMetalView: UIViewRepresentable {
             int useMask;
             int dimmed;
             int crtMode;
+            int crtFlags;
+            int _pad;
         };
 
         vertex VertexOut screenVertex(uint vid [[vertex_id]]) {
@@ -129,8 +137,8 @@ struct ScreenMetalView: UIViewRepresentable {
                                       texture2d<half> img [[texture(0)]],
                                       texture2d<uint> mask [[texture(1)]],
                                       constant ScreenUniforms &u [[buffer(0)]]) {
-            // Mode 0: crisp nearest-neighbor pixel art (original path).
-            if (u.crtMode == 0) {
+            // Mode 0 or all feature toggles off: crisp nearest-neighbor pixel art (original path).
+            if (u.crtMode == 0 || u.crtFlags == 0) {
                 int2 scaledSize = u.srcSize * u.scale;
                 int2 op = int2(floor(in.uv * float2(scaledSize))) - u.origin;
                 if (op.x < 0 || op.y < 0 || op.x >= scaledSize.x || op.y >= scaledSize.y) {
@@ -156,12 +164,18 @@ struct ScreenMetalView: UIViewRepresentable {
             }
 
             // CRT modes: 1 = PVM Clean, 2 = Trinitron Aperture Grille, 3 = Curved 90s TV.
+            // Feature flags: 1 = scanlines, 2 = phosphor mask, 4 = glow/bloom, 8 = curvature.
+            const bool useScanlines = (u.crtFlags & 1) != 0;
+            const bool useMask      = (u.crtFlags & 2) != 0;
+            const bool useGlow      = (u.crtFlags & 4) != 0;
+            const bool useCurvature = (u.crtFlags & 8) != 0;
+
             float2 uv = in.uv;
             float cornerMask = 1.0;
 
-            if (u.crtMode == 2 || u.crtMode == 3) {
+            if (useCurvature) {
                 float2 cc = uv * 2.0 - 1.0;
-                float warp = (u.crtMode == 3) ? 0.036 : 0.010;
+                float warp = (u.crtMode == 3) ? 0.036 : (u.crtMode == 2 ? 0.016 : 0.022);
                 float2 off = cc.yx * cc.yx * warp;
                 cc = cc + cc * off;
                 uv = cc * 0.5 + 0.5;
@@ -197,44 +211,57 @@ struct ScreenMetalView: UIViewRepresentable {
             float hSharp   = (u.crtMode == 1) ? -11.5 : (u.crtMode == 2 ? -7.5 : -5.6);
             float minBeam  = (u.crtMode == 1) ? -5.0  : (u.crtMode == 2 ? -7.8 : -8.6);
             float maxBeam  = (u.crtMode == 1) ? -2.9  : (u.crtMode == 2 ? -3.6 : -3.8);
-            float bloomAmt = (u.crtMode == 1) ? 0.05  : (u.crtMode == 2 ? 0.09 : 0.12);
-            float maskStr  = (u.crtMode == 1) ? 0.10  : (u.crtMode == 2 ? 0.24 : 0.28);
-            float boost    = (u.crtMode == 1) ? 1.18  : (u.crtMode == 2 ? 1.32 : 1.40);
+            float bloomAmt = (u.crtMode == 1) ? 0.07  : (u.crtMode == 2 ? 0.10 : 0.13);
+            float maskStr  = (u.crtMode == 1) ? 0.14  : (u.crtMode == 2 ? 0.24 : 0.28);
 
             float3 row0 = sampleHoriz(img, sx, y0,     u.srcSize, hSharp);
             float3 row1 = sampleHoriz(img, sx, y0 + 1, u.srcSize, hSharp);
 
-            float w0 = scanWeight(row0, fy,       minBeam, maxBeam);
-            float w1 = scanWeight(row1, 1.0 - fy, minBeam, maxBeam);
-            float3 col = row0 * w0 + row1 * w1;
+            float3 col;
+            float boost = 1.0;
+            if (useScanlines) {
+                float w0 = scanWeight(row0, fy,       minBeam, maxBeam);
+                float w1 = scanWeight(row1, 1.0 - fy, minBeam, maxBeam);
+                col = row0 * w0 + row1 * w1;
+                boost += (u.crtMode == 1) ? 0.18 : (u.crtMode == 2 ? 0.28 : 0.34);
+            } else {
+                // Crisp sharp vertical blend when scanlines are toggled off.
+                float vf = smoothstep(0.25, 0.75, fy);
+                col = mix(row0, row1, vf);
+            }
 
             // Subtle phosphor halation glow from wide horizontal + vertical average.
-            float3 wide0 = sampleHoriz(img, sx, y0,     u.srcSize, -1.8);
-            float3 wide1 = sampleHoriz(img, sx, y0 + 1, u.srcSize, -1.8);
-            float3 halo = mix(wide0, wide1, fy);
-            col += halo * bloomAmt;
+            if (useGlow) {
+                float3 wide0 = sampleHoriz(img, sx, y0,     u.srcSize, -1.8);
+                float3 wide1 = sampleHoriz(img, sx, y0 + 1, u.srcSize, -1.8);
+                float3 halo = mix(wide0, wide1, fy);
+                col += halo * bloomAmt;
+            }
 
             // Physical-pixel-aligned phosphor mask (zero moire on 3x Retina OLED).
-            int px = int(floor(in.position.x));
-            int py = int(floor(in.position.y));
-            float3 triad;
-            int m3 = px % 3;
-            if (m3 == 0)      triad = float3(1.14, 0.86, 0.86);
-            else if (m3 == 1) triad = float3(0.86, 1.14, 0.86);
-            else              triad = float3(0.86, 0.86, 1.14);
+            if (useMask) {
+                int px = int(floor(in.position.x));
+                int py = int(floor(in.position.y));
+                float3 triad;
+                int m3 = px % 3;
+                if (m3 == 0)      triad = float3(1.14, 0.86, 0.86);
+                else if (m3 == 1) triad = float3(0.86, 1.14, 0.86);
+                else              triad = float3(0.86, 0.86, 1.14);
 
-            if (u.crtMode == 3) {
-                // Staggered slot-mask horizontal phosphor bridges.
-                int stagger = (px / 3) & 1;
-                int slotY = (py + stagger * 2) & 3;
-                if (slotY == 0) triad *= 0.84;
+                if (u.crtMode == 3) {
+                    // Staggered slot-mask horizontal phosphor bridges.
+                    int stagger = (px / 3) & 1;
+                    int slotY = (py + stagger * 2) & 3;
+                    if (slotY == 0) triad *= 0.84;
+                    boost += 0.06;
+                }
+                col *= mix(float3(1.0), triad, maskStr);
             }
-            col *= mix(float3(1.0), triad, maskStr);
 
-            // Gentle CRT edge vignette for Trinitron & Curved TV presets.
-            if (u.crtMode >= 2) {
+            // Gentle CRT edge vignette when curvature is active.
+            if (useCurvature) {
                 float2 vig = uv * (1.0 - uv) * 4.0;
-                float vPow = (u.crtMode == 3) ? 0.16 : 0.08;
+                float vPow = (u.crtMode == 3) ? 0.16 : 0.09;
                 col *= pow(clamp(vig.x * vig.y, 0.0, 1.0), vPow);
             }
 
@@ -341,7 +368,8 @@ struct ScreenMetalView: UIViewRepresentable {
                 scale: 4,
                 useMask: currentUseMask,
                 dimmed: currentDimmed,
-                crtMode: crtMode
+                crtMode: crtMode,
+                crtFlags: crtFlags
             )
 
             enc.setRenderPipelineState(pipeline)

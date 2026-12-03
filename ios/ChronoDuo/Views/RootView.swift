@@ -688,7 +688,7 @@ struct RootView: View {
     }
 
     private var topScreenView: some View {
-        ScreenMetalView(bridge: session.bridge, crtFilter: session.crtFilter)
+        ScreenMetalView(bridge: session.bridge, crtFilter: session.crtFilter, crtFlags: session.crtFlags)
             .aspectRatio(session.topAspectRatio, contentMode: .fit)
             .opacity(session.isDimmed ? 0.35 : 1)
     }
@@ -845,13 +845,6 @@ struct RootView: View {
 
                     Toggle("Widescreen", isOn: $session.widescreen)
 
-                    Picker("CRT Filter", selection: $session.crtFilter) {
-                        ForEach(CRTFilter.allCases) { f in
-                            Text(f.shortLabel).tag(f)
-                        }
-                    }
-                    .pickerStyle(.segmented)
-
                     Toggle("Permanent Run", isOn: $session.autoRun)
 
                     Toggle("Game on Bottom", isOn: $session.swapScreens)
@@ -872,6 +865,24 @@ struct RootView: View {
                     }
                 } header: {
                     Text("Display & Controls")
+                }
+
+                Section {
+                    Picker("CRT Preset", selection: $session.crtFilter) {
+                        ForEach(CRTFilter.allCases) { f in
+                            Text(f.label).tag(f)
+                        }
+                    }
+                    .pickerStyle(.segmented)
+
+                    Toggle("Scanlines", isOn: $session.crtScanlines)
+                    Toggle("Phosphor Mask", isOn: $session.crtMask)
+                    Toggle("Glow / Bloom", isOn: $session.crtGlow)
+                    Toggle("Curvature", isOn: $session.crtCurvature)
+                } header: {
+                    Text("CRT Filter")
+                } footer: {
+                    Text("Pick a preset or toggle individual CRT effects live.")
                 }
 
                 Section {

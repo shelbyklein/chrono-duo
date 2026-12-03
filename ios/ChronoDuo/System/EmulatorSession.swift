@@ -119,6 +119,88 @@ final class EmulatorSession {
     var crtFilter: CRTFilter {
         didSet {
             UserDefaults.standard.set(crtFilter.rawValue, forKey: "ChronoCRTFilter")
+            if !suppressCRTPresetSync {
+                applyCRTPresetDefaults(crtFilter)
+            }
+        }
+    }
+
+    var crtScanlines: Bool {
+        didSet {
+            UserDefaults.standard.set(crtScanlines, forKey: "ChronoCRTScanlines")
+            syncCRTFilterFromToggles()
+        }
+    }
+
+    var crtMask: Bool {
+        didSet {
+            UserDefaults.standard.set(crtMask, forKey: "ChronoCRTMask")
+            syncCRTFilterFromToggles()
+        }
+    }
+
+    var crtGlow: Bool {
+        didSet {
+            UserDefaults.standard.set(crtGlow, forKey: "ChronoCRTGlow")
+            syncCRTFilterFromToggles()
+        }
+    }
+
+    var crtCurvature: Bool {
+        didSet {
+            UserDefaults.standard.set(crtCurvature, forKey: "ChronoCRTCurvature")
+            syncCRTFilterFromToggles()
+        }
+    }
+
+    /// Bitmask passed to the Metal CRT shader: 1=scanlines, 2=mask, 4=glow, 8=curvature.
+    var crtFlags: Int32 {
+        var f: Int32 = 0
+        if crtScanlines { f |= 1 }
+        if crtMask      { f |= 2 }
+        if crtGlow      { f |= 4 }
+        if crtCurvature { f |= 8 }
+        return f
+    }
+
+    private var suppressCRTPresetSync = false
+
+    private func applyCRTPresetDefaults(_ preset: CRTFilter) {
+        suppressCRTPresetSync = true
+        defer { suppressCRTPresetSync = false }
+        switch preset {
+        case .off:
+            crtScanlines = false
+            crtMask = false
+            crtGlow = false
+            crtCurvature = false
+        case .pvm:
+            crtScanlines = true
+            crtMask = true
+            crtGlow = true
+            crtCurvature = false
+        case .trinitron:
+            crtScanlines = true
+            crtMask = true
+            crtGlow = true
+            crtCurvature = true
+        case .tv:
+            crtScanlines = true
+            crtMask = true
+            crtGlow = true
+            crtCurvature = true
+        }
+    }
+
+    private func syncCRTFilterFromToggles() {
+        guard !suppressCRTPresetSync else { return }
+        let anyOn = crtScanlines || crtMask || crtGlow || crtCurvature
+        suppressCRTPresetSync = true
+        defer { suppressCRTPresetSync = false }
+        if !anyOn && crtFilter != .off {
+            crtFilter = .off
+        } else if anyOn && crtFilter == .off {
+            crtFilter = .pvm
         }
     }
 
@@ -187,11 +269,19 @@ final class EmulatorSession {
         swapScreens = d.bool(forKey: "ChronoSwapScreens")
         fastForwardSpeed = d.object(forKey: "ChronoFFSpeed") as? Int ?? 3
         widescreen = d.object(forKey: "ChronoWidescreen") as? Bool ?? true
+        let initialCRT: CRTFilter
         if let raw = d.string(forKey: "ChronoCRTFilter"), let saved = CRTFilter(rawValue: raw) {
-            crtFilter = saved
+            initialCRT = saved
         } else {
-            crtFilter = .pvm
+            initialCRT = .pvm
         }
+        crtFilter = initialCRT
+        let defaultScan = initialCRT != .off
+        let defaultCurve = (initialCRT == .trinitron || initialCRT == .tv)
+        crtScanlines = d.object(forKey: "ChronoCRTScanlines") as? Bool ?? defaultScan
+        crtMask      = d.object(forKey: "ChronoCRTMask")      as? Bool ?? defaultScan
+        crtGlow      = d.object(forKey: "ChronoCRTGlow")      as? Bool ?? defaultScan
+        crtCurvature = d.object(forKey: "ChronoCRTCurvature") as? Bool ?? defaultCurve
         autoRun = d.bool(forKey: "ChronoAutoRun")
         revealEnemyHP = d.bool(forKey: "ChronoRevealEnemyHP")
         if let t = d.string(forKey: "ChronoCompanionTab"), let tab = CompanionTab(rawValue: t) {
