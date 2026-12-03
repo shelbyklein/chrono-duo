@@ -103,9 +103,12 @@ bool Engine::loadRom(const uint8_t* data, size_t size, const std::string& saveDi
   }
   snes_setPixelFormat(snes_, pixelFormatXRGB);
   snes_->ppu->wideExtra = wideExtra_;
+  snes_->ppu->frameStartHook = &Engine::frameStartCallback;
+  snes_->ppu->frameStartUser = this;
   snes_->ppu->wideTileHook = &Engine::wideTileCallback;
   snes_->ppu->wideTileUser = this;
   snes_->ppu->noStdOutput = true;
+  wideFrame_ = WideFrame();
   snes_->overclock = false;   // never on: CT's sound driver uploads break and the music goes silent
   saveDir_ = saveDir;
   srmPath_ = saveDir + "/chrono.srm";
@@ -145,73 +148,21 @@ void Engine::setWidescreen(int extra) {
   if (snes_) snes_->ppu->wideExtra = wideExtra_;
 }
 
-int Engine::wideTileCallback(void* user, int layer, int screenX, int screenY) {
-  return static_cast<const Engine*>(user)->wideTile(layer, screenX, screenY);
+static inline int floorDiv8(int v) {
+  return v >= 0 ? (v >> 3) : -(((-v) + 7) >> 3);
 }
 
-int Engine::wideTile(int layer, int screenX, int screenY) const {
-  if (!snes_ || !snes_->ppu || !snap_.inGame) return -2;
-  const Ppu* ppu = snes_->ppu;
-  if (ppu->mode != 1) return -2;
-  const BgLayer& bg0 = ppu->bgLayer[0];
-  // Menus, title, load screen, and fixed overlays use a 32-wide tilemap (e.g. 0x5800).
-  if (!bg0.tilemapWider || bg0.tilemapAdr != 0x6000) return -2;
-  const uint8_t* r = snes_->ram;
-
-  // Overworld map: 96x64 metatiles (1536x1024 px, wraps seamlessly).
-  const bool isOverworld = snap_.location >= 0x1F0 && snap_.location <= 0x1F7;
-  if (isOverworld) {
-    if (layer == 2) return -1;  // BG3 weather/clouds tile natively across wide margins
-    if (layer > 1) return -2;
-    const int rawX = r[ram::kWorldCamX] | (r[ram::kWorldCamX + 1] << 8);
-    const int rawY = r[ram::kWorldCamY] | (r[ram::kWorldCamY + 1] << 8);
-    const int hs = ppu->bgLayer[layer].hScroll;
-    const int vs = ppu->bgLayer[layer].vScroll;
-    const int dx = ((hs - rawX + 512) & 1023) - 512;
-    const int dy = ((vs - rawY + 512) & 1023) - 512;
-    int wx = (rawX + dx + screenX) % 1536;
-    if (wx < 0) wx += 1536;
-    int wy = (rawY + dy + screenY) % 1024;
-    if (wy < 0) wy += 1024;
-    const int tx = wx >> 3, ty = wy >> 3;
-    const int mx = tx >> 1, my = ty >> 1;
-    const uint32_t gridBase = (layer == 0) ? 0x4000u : 0x5800u;
-    const uint32_t metaBase = (layer == 0) ? 0x3000u : 0x3800u;
-    const int mid = r[gridBase + (uint32_t)my * 96u + (uint32_t)mx];
-    const uint32_t off = metaBase + (uint32_t)mid * 8u + (uint32_t)((ty & 1) * 4) + (uint32_t)((tx & 1) * 2);
-    return r[off] | (r[off + 1] << 8);
-  }
-
-  // Interior / Field map (including in-field battles).
-  if (layer > 2) return -2;
+static inline uint16_t vramTileAt(const Ppu* ppu, int layer, int screenX, int screenY) {
   const BgLayer& bl = ppu->bgLayer[layer];
-  if (!bl.tilemapWider) return -2;
-  // BG3 on field is either a map layer (tilemap at 0x7000, tiles at 0x5000) or a dialogue/battle HUD.
-  if (layer == 2 && (bl.tilemapAdr != 0x7000 || bl.tileAdr != 0x5000)) return -2;
+  const int x = (screenX + bl.hScroll) & 0x3ff;
+  const int y = (screenY + bl.vScroll) & 0x3ff;
+  uint16_t adr = bl.tilemapAdr + (((y >> 3) & 0x1f) << 5 | ((x >> 3) & 0x1f));
+  if ((x & 0x100) && bl.tilemapWider) adr += 0x400;
+  if ((y & 0x100) && bl.tilemapHigher) adr += bl.tilemapWider ? 0x800 : 0x400;
+  return ppu->vram[adr & 0x7fff];
+}
 
-  const bool independentBg2 = (layer == 1) && (bl.hScroll != bg0.hScroll || bl.vScroll != bg0.vScroll);
-  int baseTx = independentBg2 ? r[0x1D12] : r[0x1D0A];
-  int baseTy = independentBg2 ? r[0x1D16] : r[0x1D0E];
-  const int fineX = bl.hScroll & 7;
-  const int fineY = bl.vScroll & 7;
-  // Sync against any 1-frame scroll delta between PPU hScroll and DP $1D9D (for BG1 / locked BG2).
-  if (!independentBg2 && layer < 2) {
-    const int vramCol = (bl.hScroll >> 3) & 63;
-    const int dpCol = r[0x1D9D] & 63;
-    const int dCol = ((vramCol - dpCol + 32) & 63) - 32;
-    if (dCol >= -2 && dCol <= 2) baseTx += dCol;
-  }
-
-  const int maskX = r[0x1D1E + layer * 2];
-  const int maskY = r[0x1D1F + layer * 2];
-  if (maskX == 0 || maskY == 0) return -2;
-  const int maxPxX = (maskX + 1) * 16;
-  const int maxPxY = (maskY + 1) * 16;
-  const int wx = (baseTx << 3) + fineX + screenX;
-  const int wy = (baseTy << 3) + fineY + screenY;
-  if (wx < 0 || wx >= maxPxX || wy < 0 || wy >= maxPxY) return -2;
-
-  const int tx = wx >> 3, ty = wy >> 3;
+static inline uint16_t interiorMapTile(const uint8_t* r, int layer, int maskX, int maskY, int tx, int ty) {
   const int mx = (tx >> 1) & maskX;
   const int my = (ty >> 1) & maskY;
   const uint32_t idx = ((uint32_t)my << 8) | (uint32_t)mx;
@@ -227,6 +178,234 @@ int Engine::wideTile(int layer, int screenX, int screenY) const {
   }
   const uint32_t off = metaBase + (uint32_t)mid * 8u + (uint32_t)((ty & 1) * 4) + (uint32_t)((tx & 1) * 2);
   return r[off] | (r[off + 1] << 8);
+}
+
+static int scoreInteriorOrigin(const Ppu* ppu, const uint8_t* r, int layer,
+                               int maskX, int maskY, int baseTx, int baseTy) {
+  const BgLayer& bl = ppu->bgLayer[layer];
+  const int fineX = bl.hScroll & 7;
+  const int fineY = bl.vScroll & 7;
+  const int maxTx = (maskX + 1) * 2;
+  const int maxTy = (maskY + 1) * 2;
+  int mism = 0;
+  for (int sy = 24; sy <= 184; sy += 32) {
+    const int ty = baseTy + ((sy + fineY) >> 3);
+    for (int sx = 16; sx <= 240; sx += 32) {
+      const int tx = baseTx + ((sx + fineX) >> 3);
+      if (tx < 0 || tx >= maxTx || ty < 0 || ty >= maxTy) {
+        mism++;
+        continue;
+      }
+      if (interiorMapTile(r, layer, maskX, maskY, tx, ty) != vramTileAt(ppu, layer, sx, sy)) {
+        mism++;
+      }
+    }
+  }
+  return mism;
+}
+
+void Engine::frameStartCallback(void* user) {
+  static_cast<Engine*>(user)->onFrameStart();
+}
+
+void Engine::onFrameStart() {
+  if (!snes_ || !snes_->ppu) {
+    wideFrame_.active = false;
+    wideFrame_.prevLocation = -1;
+    return;
+  }
+  const Ppu* ppu = snes_->ppu;
+  const uint8_t* r = snes_->ram;
+  const bool inGame = r[ram::kParty] < 7;
+  const BgLayer& bg0 = ppu->bgLayer[0];
+  // Menus, title, load screen, and fixed overlays use a 32-wide tilemap (e.g. 0x5800).
+  if (!inGame || ppu->mode != 1 || !bg0.tilemapWider || bg0.tilemapAdr != 0x6000) {
+    wideFrame_.active = false;
+    wideFrame_.prevLocation = -1;
+    return;
+  }
+
+  const int loc = r[ram::kLocation] | (r[ram::kLocation + 1] << 8);
+  const bool sameLoc = wideFrame_.active && (loc == wideFrame_.prevLocation);
+  const bool isOverworld = loc >= 0x1F0 && loc <= 0x1F7;
+  WideFrame next{};
+  next.active = true;
+  next.prevLocation = loc;
+
+  if (isOverworld) {
+    const int rawX = r[ram::kWorldCamX] | (r[ram::kWorldCamX + 1] << 8);
+    const int rawY = r[ram::kWorldCamY] | (r[ram::kWorldCamY + 1] << 8);
+    for (int l = 0; l < 2; l++) {
+      const int hs = ppu->bgLayer[l].hScroll;
+      const int vs = ppu->bgLayer[l].vScroll;
+      // 1536 = 3 * 512 and 1024 = 4 * 256, so hScroll mod 512 / vScroll mod 256
+      // stay congruent with rawX/rawY even across the 1535->0 world wrap.
+      const int dx = ((hs - rawX + 256) & 511) - 256;
+      const int dy = ((vs - rawY + 128) & 255) - 128;
+      int wx = (rawX + dx) % 1536;
+      if (wx < 0) wx += 1536;
+      int wy = (rawY + dy) % 1024;
+      if (wy < 0) wy += 1024;
+      next.layer[l].mode = WideLayer::Overworld;
+      next.layer[l].worldX = wx;
+      next.layer[l].worldY = wy;
+      next.layer[l].latchedH = hs;
+      next.layer[l].latchedV = vs;
+    }
+    // BG3 weather/clouds tile natively across wide margins.
+    next.layer[2].mode = WideLayer::NativeWrap;
+    wideFrame_ = next;
+    return;
+  }
+
+  // Interior / Field map (including in-field battles).
+  // Latch each layer's exact world-tile origin against already-uploaded VRAM at scanline 1
+  // so mid-frame CPU writes to DP $1D0A/$1D0E/$1D9D/$1D9E can never cause 8px tears or twitches.
+  for (int l = 0; l < 3; l++) {
+    const BgLayer& bl = ppu->bgLayer[l];
+    if (!bl.tilemapWider) continue;
+    if (l == 2 && (bl.tilemapAdr != 0x7000 || bl.tileAdr != 0x5000)) continue;
+    if (!ppu->layer[l].mainScreenEnabled && !ppu->layer[l].subScreenEnabled) continue;
+
+    const int maskX = r[0x1D1E + l * 2];
+    const int maskY = r[0x1D1F + l * 2];
+    if (maskX == 0 || maskY == 0) continue;
+
+    // A 256x256 repeating BG3 overlay (mist/water) fits completely in VRAM and wraps natively.
+    if (l == 2 && maskX <= 0x0F && maskY <= 0x0F) {
+      next.layer[l].mode = WideLayer::NativeWrap;
+      continue;
+    }
+
+    const bool lockedToBg0 =
+        (l > 0) && (next.layer[0].mode == WideLayer::Interior) &&
+        (bl.hScroll == bg0.hScroll && bl.vScroll == bg0.vScroll) &&
+        (maskX == next.layer[0].maskX && maskY == next.layer[0].maskY);
+    const bool independentBg2 =
+        (l == 1) && (bl.hScroll != bg0.hScroll || bl.vScroll != bg0.vScroll);
+
+    int hintTx = independentBg2 ? r[0x1D12] : r[0x1D0A];
+    int hintTy = independentBg2 ? r[0x1D16] : r[0x1D0E];
+    if (lockedToBg0) {
+      hintTx = floorDiv8(next.layer[0].worldX);
+      hintTy = floorDiv8(next.layer[0].worldY);
+    }
+
+    // Continuous prediction from previous frame's locked world origin + PPU scroll delta.
+    bool hasPred = false;
+    int predTx = hintTx, predTy = hintTy;
+    const WideLayer& prev = wideFrame_.layer[l];
+    if (sameLoc && prev.mode == WideLayer::Interior &&
+        prev.maskX == maskX && prev.maskY == maskY) {
+      const int dh = ((bl.hScroll - prev.latchedH + 512) & 1023) - 512;
+      const int dv = ((bl.vScroll - prev.latchedV + 512) & 1023) - 512;
+      if (dh >= -32 && dh <= 32 && dv >= -32 && dv <= 32) {
+        predTx = floorDiv8(prev.worldX + dh);
+        predTy = floorDiv8(prev.worldY + dv);
+        hasPred = true;
+      }
+    }
+
+    int bestTx = hintTx, bestTy = hintTy, bestMism = 999;
+
+    // Fast path 1: locked BG2/BG3 inherits BG0's exact already-verified origin when VRAM agrees.
+    if (lockedToBg0) {
+      int m = scoreInteriorOrigin(ppu, r, l, maskX, maskY, hintTx, hintTy);
+      if (m <= 2) {
+        bestTx = hintTx;
+        bestTy = hintTy;
+        bestMism = m;
+      }
+    }
+
+    // Fast path 2: continuous scroll prediction matches VRAM with <= 2 mismatches.
+    if (bestMism > 2 && hasPred &&
+        std::abs(predTx - hintTx) <= 3 && std::abs(predTy - hintTy) <= 3) {
+      int m = scoreInteriorOrigin(ppu, r, l, maskX, maskY, predTx, predTy);
+      if (m <= 2) {
+        bestTx = predTx;
+        bestTy = predTy;
+        bestMism = m;
+      }
+    }
+
+    // Search path: room entry, camera snap, teleport, or first frame after loadState.
+    if (bestMism > 2) {
+      int bestDist = 9999;
+      const int refTx = hasPred ? predTx : hintTx;
+      const int refTy = hasPred ? predTy : hintTy;
+      for (int dy = -3; dy <= 3; dy++) {
+        for (int dx = -3; dx <= 3; dx++) {
+          const int tx = hintTx + dx;
+          const int ty = hintTy + dy;
+          const int m = scoreInteriorOrigin(ppu, r, l, maskX, maskY, tx, ty);
+          const int dist = std::abs(tx - refTx) + std::abs(ty - refTy);
+          if (m < bestMism || (m == bestMism && dist < bestDist)) {
+            bestMism = m;
+            bestDist = dist;
+            bestTx = tx;
+            bestTy = ty;
+          }
+        }
+      }
+    }
+
+    // Sanity check: if BG0 doesn't match the WRAM map at all (e.g. fullscreen cutscene/effect),
+    // clip the margins cleanly to black instead of drawing stale map tiles.
+    if (l == 0 && bestMism > 24) {
+      wideFrame_.active = false;
+      wideFrame_.prevLocation = -1;
+      return;
+    }
+
+    next.layer[l].mode = WideLayer::Interior;
+    next.layer[l].worldX = (bestTx << 3) | (bl.hScroll & 7);
+    next.layer[l].worldY = (bestTy << 3) | (bl.vScroll & 7);
+    next.layer[l].latchedH = bl.hScroll;
+    next.layer[l].latchedV = bl.vScroll;
+    next.layer[l].maskX = maskX;
+    next.layer[l].maskY = maskY;
+  }
+
+  wideFrame_ = next;
+}
+
+int Engine::wideTileCallback(void* user, int layer, int screenX, int screenY) {
+  return static_cast<const Engine*>(user)->wideTile(layer, screenX, screenY);
+}
+
+int Engine::wideTile(int layer, int screenX, int screenY) const {
+  if (!snes_ || !snes_->ppu || !wideFrame_.active || layer < 0 || layer > 2) return -2;
+  const WideLayer& wl = wideFrame_.layer[layer];
+  if (wl.mode == WideLayer::Clip) return -2;
+  if (wl.mode == WideLayer::NativeWrap) return -1;
+
+  const Ppu* ppu = snes_->ppu;
+  const BgLayer& bl = ppu->bgLayer[layer];
+  const uint8_t* r = snes_->ram;
+  const int dh = ((bl.hScroll - wl.latchedH + 512) & 1023) - 512;
+  const int dv = ((bl.vScroll - wl.latchedV + 512) & 1023) - 512;
+
+  if (wl.mode == WideLayer::Overworld) {
+    int wx = (wl.worldX + dh + screenX) % 1536;
+    if (wx < 0) wx += 1536;
+    int wy = (wl.worldY + dv + screenY) % 1024;
+    if (wy < 0) wy += 1024;
+    const int tx = wx >> 3, ty = wy >> 3;
+    const int mx = tx >> 1, my = ty >> 1;
+    const uint32_t gridBase = (layer == 0) ? 0x4000u : 0x5800u;
+    const uint32_t metaBase = (layer == 0) ? 0x3000u : 0x3800u;
+    const int mid = r[gridBase + (uint32_t)my * 96u + (uint32_t)mx];
+    const uint32_t off = metaBase + (uint32_t)mid * 8u + (uint32_t)((ty & 1) * 4) + (uint32_t)((tx & 1) * 2);
+    return r[off] | (r[off + 1] << 8);
+  }
+
+  const int maxPxX = (wl.maskX + 1) * 16;
+  const int maxPxY = (wl.maskY + 1) * 16;
+  const int wx = wl.worldX + dh + screenX;
+  const int wy = wl.worldY + dv + screenY;
+  if (wx < 0 || wx >= maxPxX || wy < 0 || wy >= maxPxY) return -2;
+  return interiorMapTile(r, layer, wl.maskX, wl.maskY, wx >> 3, wy >> 3);
 }
 
 void Engine::setOverclock(bool on) {
@@ -517,6 +696,7 @@ bool Engine::loadState(int slot) {
   int nb = snes_saveBattery(snes_, battery.data());
   bool ok = snes_loadState(snes_, st.data(), (int)st.size());
   if (ok && nb > 0) snes_loadBattery(snes_, battery.data(), nb);
+  wideFrame_ = WideFrame();
   releaseAll();
   return ok;
 }
@@ -544,6 +724,7 @@ void Engine::reset() {
   if (!snes_) return;
   releaseAll();
   snes_reset(snes_, true);
+  wideFrame_ = WideFrame();
   snap_ = Snapshot();
 }
 

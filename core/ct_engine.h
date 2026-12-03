@@ -128,6 +128,20 @@ class Engine {
   uint16_t ram16(uint32_t adr) const;
 
  private:
+  struct WideLayer {
+    enum Mode { Clip = 0, NativeWrap = 1, Overworld = 2, Interior = 3 };
+    Mode mode = Clip;
+    int worldX = 0, worldY = 0;      // world pixel coord of screen (0, 0) at frame start
+    int latchedH = 0, latchedV = 0;  // PPU hScroll/vScroll at line 1
+    int maskX = 0, maskY = 0;        // interior metatile bitmasks
+  };
+  struct WideFrame {
+    bool active = false;
+    int prevLocation = -1;
+    WideLayer layer[3];
+  };
+  static void frameStartCallback(void* user);
+  void onFrameStart();
   static int wideTileCallback(void* user, int layer, int screenX, int screenY);
   int wideTile(int layer, int screenX, int screenY) const;
   void readState();
@@ -139,6 +153,7 @@ class Engine {
   std::vector<uint32_t> top_;
   int wideExtra_ = 0;
   int topW_ = 256;
+  WideFrame wideFrame_;
   bool ffHold_ = false, ffToggle_ = false;
   int ffSpeed_ = 3;
   bool held_[kButtonCount] = {};
