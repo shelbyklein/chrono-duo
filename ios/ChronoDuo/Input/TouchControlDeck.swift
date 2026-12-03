@@ -3,10 +3,14 @@ import UIKit
 
 /// Dark stone backdrop matching the companion windows.
 struct EBCheckerBackground: View {
+    var topDivider: Bool = true
+
     var body: some View {
         CTPixelSurface(pixelSize: 1.5, fontRevision: 0) { c in
             c.stone(0, 0, c.width, c.height, palette: CTTheme.stoneBackdrop)
-            c.fill(0, 0, c.width, 1, color: CTTheme.frameDark)
+            if topDivider {
+                c.fill(0, 0, c.width, 1, color: CTTheme.frameDark)
+            }
         }
     }
 }
@@ -132,6 +136,8 @@ struct TouchControlDeck: View {
 
     var body: some View {
         let pillPx: CGFloat = compact ? 1.25 : 1.333
+        let hPad: CGFloat = compact ? 10 : 14
+        let bPad: CGFloat = compact ? 12 : 16
         VStack(spacing: compact ? 5 : 7) {
             if showUtilityBar {
                 // Pixel-art Chrono utility window buttons along the top of the deck
@@ -163,14 +169,17 @@ struct TouchControlDeck: View {
                     .frame(width: compact ? 34 : 40)
                 }
                 .frame(height: compact ? 28 : 34)
+                .padding(.horizontal, hPad)
+                .padding(.top, compact ? 6 : 8)
             }
 
-            // Main thumb row — generous 38% bottom-left floating stick zone + crisp Back & Talk / OK pads
+            // Main thumb row — open containerless floating analog zone on the left + Back & Talk / OK pads on the right
             GeometryReader { geo in
-                let gap: CGFloat = compact ? 8 : 10
+                let gap: CGFloat = compact ? 6 : 8
                 if showStick {
-                    let stickColW = max(120, geo.size.width * (compact ? 0.40 : 0.38))
-                    HStack(spacing: gap) {
+                    let stickColW = max(136, geo.size.width * (compact ? 0.41 : 0.40))
+                    let actionPadH = min(geo.size.height - bPad, compact ? 86 : 112)
+                    HStack(alignment: .bottom, spacing: gap) {
                         TouchAnalogStickView(isAutoRun: isAutoRun) { btn, down in
                             onHoldButton(btn, down)
                         }
@@ -184,10 +193,13 @@ struct TouchControlDeck: View {
                                 onHoldButton(.A, down)
                             }
                         }
-                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                        .frame(maxWidth: .infinity)
+                        .frame(height: max(56, actionPadH))
+                        .padding(.trailing, hPad)
+                        .padding(.bottom, bPad)
                     }
                 } else {
-                    HStack(spacing: gap) {
+                    HStack(spacing: compact ? 8 : 10) {
                         DeckMomentaryButton(title: "Back", subtitle: nil, accent: false, isCompact: compact) { down in
                             onHoldButton(.B, down)
                         }
@@ -195,15 +207,15 @@ struct TouchControlDeck: View {
                             onHoldButton(.A, down)
                         }
                     }
+                    .padding(.horizontal, hPad)
+                    .padding(.top, showUtilityBar ? 0 : (compact ? 6 : 8))
+                    .padding(.bottom, bPad)
                     .frame(width: geo.size.width, height: geo.size.height)
                 }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
-        .padding(.horizontal, compact ? 10 : 14)
-        .padding(.top, compact ? 6 : 8)
-        .padding(.bottom, compact ? 12 : 16)
-        .background(EBCheckerBackground())
+        .background(EBCheckerBackground(topDivider: showUtilityBar))
     }
 }
 
@@ -241,6 +253,7 @@ struct TouchAnalogStickView: UIViewRepresentable {
         override init(frame: CGRect) {
             super.init(frame: frame)
             backgroundColor = .clear
+            isOpaque = false
             isMultipleTouchEnabled = false
         }
 
@@ -252,7 +265,7 @@ struct TouchAnalogStickView: UIViewRepresentable {
 
         private var wellRadius: CGFloat {
             let minDim = min(bounds.width, bounds.height)
-            return min(minDim * 0.46, max(20, minDim * 0.40))
+            return min(46, max(22, minDim * 0.34))
         }
 
         private var knobRadius: CGFloat {
@@ -276,11 +289,6 @@ struct TouchAnalogStickView: UIViewRepresentable {
             let highlightRun = engaged && isAutoRun
 
             var c = CTPixelCanvas(width: pw, height: ph)
-
-            // Stepped pixel Chrono window plate
-            let plateBg = engaged ? CTTheme.hexPanel : CTTheme.hexBg2
-            let plateBorder = highlightRun ? CTTheme.hexAccent : (engaged ? CTTheme.hexBorder : CTTheme.hexDim)
-            c.panel(0, 0, pw, ph, bg: plateBg, border: plateBorder, doubleEdge: true)
 
             let cx = Int(((engaged ? stickCenter.x : rect.midX) * sx).rounded())
             let cy = Int(((engaged ? stickCenter.y : rect.midY) * sy).rounded())
@@ -539,6 +547,7 @@ struct DeckMomentaryButton: UIViewRepresentable {
         override init(frame: CGRect) {
             super.init(frame: frame)
             backgroundColor = .clear
+            isOpaque = false
             isMultipleTouchEnabled = false
         }
 

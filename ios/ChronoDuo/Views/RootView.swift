@@ -296,10 +296,10 @@ struct RootView: View {
             let barTop = max(4, topPad + 2)
             let barBottom: CGFloat = compact ? 4 : 5
             let barH = (compact ? 28.0 : 34.0) + barTop + barBottom
-            let fullDeckH = compact
-                ? round(size.height / 3.0)
-                : round(min(188, max(168, size.height * 0.38)))
-            let padH = max(compact ? 96 : 122, fullDeckH - (compact ? 33 : 41))
+            let isHybrid = session.controlMode == .hybrid
+            let padH: CGFloat = compact
+                ? round(min(138, max(112, size.height * (isHybrid ? 0.34 : 0.27))))
+                : round(min(180, max(134, size.height * (isHybrid ? 0.37 : 0.29))))
             let compH = max(120, size.height - barH - padH)
 
             VStack(spacing: 0) {
@@ -389,8 +389,8 @@ struct RootView: View {
                 let barTop = max(6, topInset + 4)
                 let barBottom: CGFloat = 4
                 let barH = 28.0 + barTop + barBottom
-                let fullDeckH = round(size.height / 3.0)
-                let padH = max(96, fullDeckH - 33)
+                let isHybrid = session.controlMode == .hybrid
+                let padH = round(min(176, max(116, size.height * (isHybrid ? 0.32 : 0.24))))
                 let compH = max(120, size.height - barH - padH)
 
                 VStack(spacing: 0) {
@@ -469,7 +469,8 @@ struct RootView: View {
                         .frame(width: size.width, height: deckH)
                 } else {
                     let barH: CGFloat = 36
-                    let padH = max(96, deckH - 33)
+                    let isHybrid = session.controlMode == .hybrid
+                    let padH = max(isHybrid ? 132 : 96, round(remainingH * (isHybrid ? 0.33 : 0.25)))
                     let midCompH = max(120, remainingH - barH - padH)
 
                     topScreenContainer
