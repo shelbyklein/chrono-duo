@@ -1,0 +1,60 @@
+name: ChronoDuo
+options:
+  bundleIdPrefix: com.shelbyklein
+  deploymentTarget:
+    iOS: "17.0"
+targets:
+  ChronoDuo:
+    type: application
+    platform: iOS
+    sources:
+      - path: ChronoDuo
+      - path: ../core
+        includes:
+          - "*.cpp"
+          - "*.h"
+          - "*.inc"
+        compilerFlags: "-O3"
+      - path: ../third_party/lakesnes
+        includes:
+          - "*.c"
+          - "*.h"
+        compilerFlags: "-O3 -w"
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.shelbyklein.chronoduo
+        DEVELOPMENT_TEAM: 9F3MKVW9C5
+        CODE_SIGN_STYLE: Automatic
+        SWIFT_VERSION: "5.0"
+        CLANG_CXX_LANGUAGE_STANDARD: c++17
+        CLANG_CXX_LIBRARY: libc++
+        SWIFT_OBJC_BRIDGING_HEADER: ChronoDuo/Bridging-Header.h
+        GENERATE_INFOPLIST_FILE: YES
+        MARKETING_VERSION: "0.1"
+        CURRENT_PROJECT_VERSION: "1"
+        TARGETED_DEVICE_FAMILY: "1,2"
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        INFOPLIST_KEY_CFBundleDisplayName: Chrono Duo
+        INFOPLIST_KEY_UILaunchScreen_Generation: YES
+        INFOPLIST_KEY_UISupportedInterfaceOrientations: "UIInterfaceOrientationPortrait UIInterfaceOrientationPortraitUpsideDown UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight"
+        INFOPLIST_KEY_UIStatusBarHidden: YES
+        INFOPLIST_KEY_UIRequiresFullScreen: NO
+        INFOPLIST_KEY_ITSAppUsesNonExemptEncryption: NO
+        INFOPLIST_KEY_UIFileSharingEnabled: YES
+        INFOPLIST_KEY_LSSupportsOpeningDocumentsInPlace: YES
+        HEADER_SEARCH_PATHS:
+          - "$(inherited)"
+          - "$(PROJECT_DIR)/../third_party/lakesnes"
+          - "$(PROJECT_DIR)/../core"
+      configs:
+        Debug:
+          ENABLE_DEBUG_DYLIB: NO
+        Release:
+          GCC_OPTIMIZATION_LEVEL: "3"
+    dependencies:
+      - sdk: Metal.framework
+      - sdk: MetalKit.framework
+      - sdk: AVFoundation.framework
+      - sdk: GameController.framework
+      - sdk: CoreHaptics.framework
+      - sdk: UniformTypeIdentifiers.framework

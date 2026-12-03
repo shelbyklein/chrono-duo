@@ -1,0 +1,627 @@
+#import "CTEngineBridge.h"
+
+#include <algorithm>
+#include <atomic>
+#include <chrono>
+#include <condition_variable>
+#include <cstring>
+#include <fstream>
+#include <mutex>
+#include <pthread.h>
+#include <string>
+#include <thread>
+#include <vector>
+
+#include "ct_engine.h"
+
+namespace {
+
+constexpr int kSampleRate = 48000;
+constexpr int kFramesPerTick = kSampleRate / 60;  // 800 frames per 60 Hz tick
+constexpr size_t kAudioRingCapacity = 16384;      // power of two stereo frames (~340 ms)
+constexpr size_t kAudioRingMask = kAudioRingCapacity - 1;
+
+// Lock-free single-producer / single-consumer stereo ring (emulation thread -> CoreAudio).
+struct AudioRing {
+    int16_t buf[kAudioRingCapacity * 2] = {};
+    std::atomic<uint64_t> writePos{0};
+    std::atomic<uint64_t> readPos{0};
+
+    void clear() { readPos.store(writePos.load(std::memory_order_relaxed), std::memory_order_release); }
+
+    int64_t availableFrames() const {
+        return static_cast<int64_t>(writePos.load(std::memory_order_acquire) - readPos.load(std::memory_order_acquire));
+    }
+
+    void push(const int16_t *interleaved, size_t frames) {
+        uint64_t w = writePos.load(std::memory_order_relaxed);
+        uint64_t r = readPos.load(std::memory_order_acquire);
+        size_t freeSpace = kAudioRingCapacity - static_cast<size_t>(w - r);
+        if (frames > freeSpace) readPos.store(r + (frames - freeSpace), std::memory_order_release);
+        size_t idx = static_cast<size_t>(w & kAudioRingMask);
+        size_t first = std::min(frames, kAudioRingCapacity - idx);
+        std::memcpy(&buf[idx * 2], interleaved, first * 2 * sizeof(int16_t));
+        if (frames > first) std::memcpy(&buf[0], interleaved + first * 2, (frames - first) * 2 * sizeof(int16_t));
+        writePos.store(w + frames, std::memory_order_release);
+    }
+
+    size_t pull(float *left, float *right, size_t frames) {
+        uint64_t w = writePos.load(std::memory_order_acquire);
+        uint64_t r = readPos.load(std::memory_order_relaxed);
+        size_t take = std::min(frames, static_cast<size_t>(w - r));
+        constexpr float kScale = 1.0f / 32768.0f;
+        for (size_t i = 0; i < take; i++) {
+            size_t idx = static_cast<size_t>((r + i) & kAudioRingMask) * 2;
+            left[i] = static_cast<float>(buf[idx]) * kScale;
+            right[i] = static_cast<float>(buf[idx + 1]) * kScale;
+        }
+        readPos.store(r + take, std::memory_order_release);
+        return take;
+    }
+};
+
+struct TopSnapshot {
+    std::vector<uint32_t> px;
+    int width = 256;
+    int height = 224;
+    int orbitX = 0;
+    int orbitY = 0;
+    uint64_t generation = 0;
+};
+
+int64_t nowMs() {
+    return std::chrono::duration_cast<std::chrono::milliseconds>(
+        std::chrono::steady_clock::now().time_since_epoch()).count();
+}
+
+// OLED care: shift the picture by up to 2 px every few minutes.
+void screenShift(int &dx, int &dy) {
+    static const int kOrbit[8][2] = {{0, 0}, {1, 0}, {2, 1}, {2, 2}, {1, 2}, {0, 1}, {1, 1}, {2, 0}};
+    int k = static_cast<int>((nowMs() / (3 * 60 * 1000)) % 8);
+    dx = kOrbit[k][0];
+    dy = kOrbit[k][1];
+}
+
+NSString *ns(const std::string &s) { return [NSString stringWithUTF8String:s.c_str()] ?: @""; }
+
+}  // namespace
+
+// MARK: - Snapshot value objects
+
+@interface CTMemberInfo ()
+@property (nonatomic, readwrite) NSInteger characterId;
+@property (nonatomic, readwrite, copy) NSString *name;
+@property (nonatomic, readwrite) NSInteger hp, maxHp, mp, maxMp;
+@property (nonatomic, readwrite) NSInteger level, exp, expNext;
+@property (nonatomic, readwrite) NSInteger power, stamina, speed, magic, hit, evade, magicDefense, attack, defense;
+@property (nonatomic, readwrite, copy) NSString *weapon, *armor, *helmet, *accessory;
+@property (nonatomic, readwrite) NSInteger atb;
+@end
+@implementation CTMemberInfo
+@end
+
+@interface CTItemInfo ()
+@property (nonatomic, readwrite) NSInteger itemId;
+@property (nonatomic, readwrite, copy) NSString *name;
+@property (nonatomic, readwrite) NSInteger count;
+@end
+@implementation CTItemInfo
+@end
+
+@interface CTEnemyInfo ()
+@property (nonatomic, readwrite) NSInteger slot;
+@property (nonatomic, readwrite) NSInteger hp, maxHp;
+@end
+@implementation CTEnemyInfo
+@end
+
+@interface CTGameSnapshot ()
+@property (nonatomic, readwrite) BOOL inGame;
+@property (nonatomic, readwrite) CTScene scene;
+@property (nonatomic, readwrite) NSArray<CTMemberInfo *> *party;
+@property (nonatomic, readwrite) NSArray<CTMemberInfo *> *reserve;
+@property (nonatomic, readwrite) NSArray<CTItemInfo *> *items;
+@property (nonatomic, readwrite) NSArray<CTEnemyInfo *> *enemies;
+@property (nonatomic, readwrite) NSInteger gold;
+@property (nonatomic, readwrite) NSInteger playSeconds;
+@property (nonatomic, readwrite) NSInteger location;
+@property (nonatomic, readwrite, copy) NSString *locationName;
+@property (nonatomic, readwrite) uint64_t frame;
+@end
+@implementation CTGameSnapshot
+@end
+
+// MARK: - Bridge
+
+@implementation CTEngineBridge {
+    std::mutex _engineLock;
+    std::unique_ptr<ctd::Engine> _engine;
+    std::thread _emuThread;
+    std::atomic<bool> _running;
+    std::atomic<bool> _paused;
+    std::atomic<int> _haptic;
+    std::atomic<int> _scene;
+    std::atomic<bool> _fastForward;
+    std::atomic<int> _topW, _topH;
+    std::atomic<uint64_t> _topGen, _snapGen;
+    std::atomic<int64_t> _lastMotionMs;
+
+    std::mutex _vsLock;
+    std::condition_variable _vsCv;
+    int64_t _vsTime;
+    uint64_t _vsCount;
+
+    AudioRing _audioRing;
+    float _lastL, _lastR;
+
+    std::mutex _topLock;
+    TopSnapshot _topSnap;
+
+    std::mutex _snapLock;
+    ctd::Snapshot _gameSnap;
+    std::vector<std::string> _itemNames;   // id -> name, filled once the ROM is in
+
+    // Haptic event tracking (emulation thread only).
+    int _prevScene;
+    int _prevLevel[7];
+    int _prevHp[7];
+    size_t _prevEnemies;
+
+    std::vector<uint32_t> _motionPrev;
+}
+
++ (CTRomStatus)checkROMAtPath:(NSString *)path {
+    std::ifstream f([path fileSystemRepresentation], std::ios::binary);
+    if (!f) return CTRomStatusUnreadable;
+    std::vector<uint8_t> data((std::istreambuf_iterator<char>(f)), {});
+    if (data.empty()) return CTRomStatusUnreadable;
+    switch (ctd::Engine::checkRom(data.data(), data.size())) {
+        case ctd::RomCheck::Ok: return CTRomStatusOk;
+        case ctd::RomCheck::WrongSize: return CTRomStatusWrongSize;
+        default: return CTRomStatusWrongGame;
+    }
+}
+
+- (instancetype)init {
+    self = [super init];
+    if (self) {
+        _running.store(false);
+        _paused.store(false);
+        _haptic.store(0);
+        _scene.store(0);
+        _fastForward.store(false);
+        _topW.store(256);
+        _topH.store(224);
+        _topGen.store(0);
+        _snapGen.store(0);
+        _lastMotionMs.store(0);
+        _vsTime = 0;
+        _vsCount = 0;
+        _lastL = _lastR = 0;
+        _prevScene = 0;
+        _prevEnemies = 0;
+        for (int i = 0; i < 7; i++) { _prevLevel[i] = 0; _prevHp[i] = 0; }
+    }
+    return self;
+}
+
+- (void)dealloc {
+    [self stop];
+}
+
+- (BOOL)isRunning { return _running.load(std::memory_order_acquire); }
+- (NSInteger)topWidth { return _topW.load(std::memory_order_relaxed); }
+- (NSInteger)topHeight { return _topH.load(std::memory_order_relaxed); }
+- (BOOL)isFastForward { return _fastForward.load(std::memory_order_relaxed); }
+- (CTScene)scene { return static_cast<CTScene>(_scene.load(std::memory_order_relaxed)); }
+- (uint64_t)topGeneration { return _topGen.load(std::memory_order_acquire); }
+- (uint64_t)snapshotGeneration { return _snapGen.load(std::memory_order_acquire); }
+
+- (NSInteger)stillSeconds {
+    int64_t t = _lastMotionMs.load(std::memory_order_relaxed);
+    return t > 0 ? static_cast<NSInteger>((nowMs() - t) / 1000) : 0;
+}
+
+- (BOOL)startWithROMPath:(NSString *)romPath saveDirectory:(NSString *)saveDir {
+    if (_running.load(std::memory_order_acquire)) return YES;
+    std::ifstream f([romPath fileSystemRepresentation], std::ios::binary);
+    std::vector<uint8_t> data((std::istreambuf_iterator<char>(f)), {});
+    if (data.empty()) return NO;
+
+    {
+        std::lock_guard<std::mutex> g(_engineLock);
+        _engine = std::make_unique<ctd::Engine>();
+        if (!_engine->loadRom(data.data(), data.size(), [saveDir fileSystemRepresentation])) {
+            _engine.reset();
+            return NO;
+        }
+        _engine->setFastForwardToggle(_fastForward.load(std::memory_order_relaxed));
+        _topW.store(_engine->topW(), std::memory_order_relaxed);
+        _topH.store(_engine->topH(), std::memory_order_relaxed);
+        std::lock_guard<std::mutex> s(_snapLock);
+        _itemNames.assign(256, std::string());
+        for (int i = 1; i < 256; i++) _itemNames[i] = _engine->itemName(i);
+        _gameSnap = ctd::Snapshot();
+    }
+
+    _audioRing.clear();
+    _paused.store(false, std::memory_order_release);
+    _lastMotionMs.store(nowMs(), std::memory_order_relaxed);
+    _running.store(true, std::memory_order_release);
+    _emuThread = std::thread([self]() { [self emulationLoop]; });
+    return YES;
+}
+
+- (void)stop {
+    if (!_running.exchange(false, std::memory_order_acq_rel)) return;
+    _vsCv.notify_all();
+    if (_emuThread.joinable()) _emuThread.join();
+    std::lock_guard<std::mutex> g(_engineLock);
+    if (_engine) {
+        _engine->suspend();
+        _engine.reset();
+    }
+    _audioRing.clear();
+}
+
+- (void)setPaused:(BOOL)paused {
+    _paused.store(paused, std::memory_order_release);
+    std::lock_guard<std::mutex> g(_engineLock);
+    if (_engine && paused) {
+        _engine->releaseAll();
+        _engine->suspend();
+    }
+    if (paused) _audioRing.clear();
+}
+
+- (void)suspend {
+    std::lock_guard<std::mutex> g(_engineLock);
+    if (_engine) _engine->suspend();
+}
+
+- (void)vsyncWithTimestampNanos:(int64_t)timestampNanos {
+    {
+        std::lock_guard<std::mutex> l(_vsLock);
+        _vsTime = timestampNanos;
+        _vsCount++;
+    }
+    _vsCv.notify_one();
+}
+
+- (void)setButton:(CTButton)button pressed:(BOOL)pressed {
+    if (button < 0 || button >= 12) return;
+    std::lock_guard<std::mutex> g(_engineLock);
+    if (_engine) _engine->setButton(static_cast<int>(button), pressed);
+}
+
+- (void)releaseAllButtons {
+    std::lock_guard<std::mutex> g(_engineLock);
+    if (_engine) _engine->releaseAll();
+}
+
+- (void)toggleFastForward {
+    std::lock_guard<std::mutex> g(_engineLock);
+    if (_engine) _fastForward.store(_engine->toggleFastForward(), std::memory_order_relaxed);
+}
+
+- (void)setFastForwardToggle:(BOOL)enabled {
+    _fastForward.store(enabled, std::memory_order_relaxed);
+    std::lock_guard<std::mutex> g(_engineLock);
+    if (_engine) _engine->setFastForwardToggle(enabled);
+}
+
+- (void)setFastForwardHold:(BOOL)held {
+    std::lock_guard<std::mutex> g(_engineLock);
+    if (_engine) _engine->setFastForwardHold(held);
+}
+
+- (void)setFastForwardSpeed:(NSInteger)speed {
+    std::lock_guard<std::mutex> g(_engineLock);
+    if (_engine) _engine->setFastForwardSpeed(static_cast<int>(speed));
+}
+
+- (void)setOverclock:(BOOL)enabled {
+    std::lock_guard<std::mutex> g(_engineLock);
+    if (_engine) _engine->setOverclock(enabled);
+}
+
+- (NSInteger)pullAudioFrames:(NSInteger)frameCount intoLeft:(float *)left right:(float *)right {
+    if (frameCount <= 0) return 0;
+    size_t want = static_cast<size_t>(frameCount);
+    size_t got = _audioRing.pull(left, right, want);
+    if (got > 0) {
+        _lastL = left[got - 1];
+        _lastR = right[got - 1];
+    }
+    if (got < want) {
+        float l = _lastL, r = _lastR;   // gentle decay on underrun, no clicks
+        for (size_t i = got; i < want; i++) {
+            l *= 0.94f;
+            r *= 0.94f;
+            left[i] = l;
+            right[i] = r;
+        }
+        _lastL = l;
+        _lastR = r;
+    }
+    return static_cast<NSInteger>(got);
+}
+
+- (void)withTopFrame:(CTTopFrameBlock)block {
+    std::lock_guard<std::mutex> l(_topLock);
+    if (_topSnap.px.empty()) return;
+    block(_topSnap.px.data(), nullptr, _topSnap.width, _topSnap.height, 0, 0,
+          _topSnap.orbitX, _topSnap.orbitY, _topSnap.generation);
+}
+
+- (CTMemberInfo *)memberFrom:(const ctd::Member &)m {
+    CTMemberInfo *o = [CTMemberInfo new];
+    o.characterId = m.id;
+    o.name = ns(m.name);
+    o.hp = m.hp; o.maxHp = m.maxHp; o.mp = m.mp; o.maxMp = m.maxMp;
+    o.level = m.level; o.exp = m.exp; o.expNext = m.expNext;
+    o.power = m.power; o.stamina = m.stamina; o.speed = m.speed; o.magic = m.magic;
+    o.hit = m.hit; o.evade = m.evade; o.magicDefense = m.mdef; o.attack = m.attack; o.defense = m.defense;
+    auto item = [&](int id) { return (id > 0 && id < (int)_itemNames.size()) ? ns(_itemNames[id]) : @""; };
+    o.weapon = item(m.weapon);
+    o.armor = item(m.armor);
+    o.helmet = item(m.helmet);
+    o.accessory = item(m.accessory);
+    o.atb = m.atb;
+    return o;
+}
+
+- (nullable CTGameSnapshot *)copySnapshot {
+    std::lock_guard<std::mutex> l(_snapLock);
+    const ctd::Snapshot &s = _gameSnap;
+    CTGameSnapshot *o = [CTGameSnapshot new];
+    o.inGame = s.inGame;
+    o.scene = static_cast<CTScene>(s.scene);
+    NSMutableArray *party = [NSMutableArray array];
+    bool inParty[7] = {};
+    for (int p : s.party) {
+        if (p < 0 || p >= 7) continue;
+        inParty[p] = true;
+        [party addObject:[self memberFrom:s.chars[p]]];
+    }
+    NSMutableArray *reserve = [NSMutableArray array];
+    for (int p : s.reserve) {
+        if (p < 0 || p >= 7 || inParty[p]) continue;
+        [reserve addObject:[self memberFrom:s.chars[p]]];
+    }
+    NSMutableArray *items = [NSMutableArray arrayWithCapacity:s.items.size()];
+    for (const auto &it : s.items) {
+        CTItemInfo *i = [CTItemInfo new];
+        i.itemId = it.id;
+        i.count = it.count;
+        i.name = (it.id > 0 && it.id < (int)_itemNames.size()) ? ns(_itemNames[it.id]) : @"";
+        [items addObject:i];
+    }
+    NSMutableArray *enemies = [NSMutableArray array];
+    for (const auto &e : s.enemies) {
+        CTEnemyInfo *en = [CTEnemyInfo new];
+        en.slot = e.slot;
+        en.hp = e.hp;
+        en.maxHp = e.maxHp;
+        [enemies addObject:en];
+    }
+    o.party = party;
+    o.reserve = reserve;
+    o.items = items;
+    o.enemies = enemies;
+    o.gold = s.gold;
+    o.playSeconds = s.playSeconds;
+    o.location = s.location;
+    o.locationName = ns(s.locationName);
+    o.frame = s.frame;
+    return o;
+}
+
+- (CTHaptic)takeHaptic {
+    return static_cast<CTHaptic>(_haptic.exchange(0, std::memory_order_acq_rel));
+}
+
+- (void)raiseHaptic:(CTHaptic)h {
+    int cur = _haptic.load(std::memory_order_relaxed);
+    while (h > cur && !_haptic.compare_exchange_weak(cur, (int)h, std::memory_order_acq_rel)) {}
+}
+
+- (BOOL)saveStateSlot:(NSInteger)slot {
+    std::lock_guard<std::mutex> g(_engineLock);
+    return _engine && _engine->saveState(static_cast<int>(slot));
+}
+
+- (BOOL)loadStateSlot:(NSInteger)slot {
+    std::lock_guard<std::mutex> g(_engineLock);
+    bool ok = _engine && _engine->loadState(static_cast<int>(slot));
+    if (ok) _audioRing.clear();
+    return ok;
+}
+
+- (BOOL)hasStateSlot:(NSInteger)slot {
+    std::lock_guard<std::mutex> g(_engineLock);
+    return _engine && _engine->hasState(static_cast<int>(slot));
+}
+
+- (BOOL)resumeAvailable {
+    std::lock_guard<std::mutex> g(_engineLock);
+    return _engine && _engine->resumeAvailable();
+}
+
+- (BOOL)resumeSuspended {
+    std::lock_guard<std::mutex> g(_engineLock);
+    bool ok = _engine && _engine->resume();
+    if (ok) _audioRing.clear();
+    return ok;
+}
+
+- (void)resetGame {
+    std::lock_guard<std::mutex> g(_engineLock);
+    if (_engine) _engine->reset();
+    _audioRing.clear();
+}
+
+- (NSInteger)importSaveData:(NSData *)data {
+    if (!data) return 3;
+    std::lock_guard<std::mutex> g(_engineLock);
+    if (!_engine) return 3;
+    int code = _engine->importSave(static_cast<const uint8_t *>(data.bytes), static_cast<size_t>(data.length));
+    _audioRing.clear();
+    return code;
+}
+
+#pragma mark - Emulation Thread
+
+- (void)noteMotionPixels:(const uint32_t *)px width:(int)w height:(int)h {
+    constexpr int step = 8;
+    size_t n = static_cast<size_t>((w + step - 1) / step) * ((h + step - 1) / step);
+    if (_motionPrev.size() != n) {
+        _motionPrev.assign(n, 0);
+        _lastMotionMs.store(nowMs(), std::memory_order_relaxed);
+    }
+    size_t idx = 0, changed = 0;
+    for (int y = 0; y < h; y += step) {
+        for (int x = 0; x < w; x += step, idx++) {
+            uint32_t c = px[static_cast<size_t>(y) * w + x];
+            changed += (c != _motionPrev[idx]);
+            _motionPrev[idx] = c;
+        }
+    }
+    if (changed * 100 > n * 3) _lastMotionMs.store(nowMs(), std::memory_order_relaxed);
+}
+
+// Haptic cues from game state changes: a battle starting, a battle won, a party member
+// falling, a level up.
+- (void)trackEventsLocked:(const ctd::Snapshot &)s {
+    if (!s.inGame) {
+        _prevScene = static_cast<int>(s.scene);
+        return;
+    }
+    int scene = static_cast<int>(s.scene);
+    const int battle = static_cast<int>(ctd::Scene::Battle);
+    if (scene == battle && _prevScene != battle) [self raiseHaptic:CTHapticEncounter];
+    if (scene == battle && _prevEnemies > 0 && s.enemies.empty()) [self raiseHaptic:CTHapticWin];
+    for (int p : s.party) {
+        if (p < 0 || p >= 7) continue;
+        const auto &m = s.chars[p];
+        if (_prevLevel[p] > 0 && m.level > _prevLevel[p]) [self raiseHaptic:CTHapticLevelUp];
+        if (scene == battle && _prevHp[p] > 0 && m.hp == 0) [self raiseHaptic:CTHapticMortal];
+        else if (scene == battle && m.hp < _prevHp[p]) [self raiseHaptic:CTHapticHit];
+    }
+    for (int i = 0; i < 7; i++) {
+        _prevLevel[i] = s.chars[i].level;
+        _prevHp[i] = s.chars[i].hp;
+    }
+    _prevEnemies = scene == battle ? s.enemies.size() : 0;
+    _prevScene = scene;
+}
+
+- (void)emulationLoop {
+    pthread_set_qos_class_self_np(QOS_CLASS_USER_INTERACTIVE, 0);
+
+    using clock = std::chrono::steady_clock;
+    constexpr int64_t kFrameNs = 1000000000LL / 60;
+    std::vector<int16_t> samples((kFramesPerTick + 16) * 2);
+    std::vector<int16_t> skipSamples((kFramesPerTick + 16) * 2);
+
+    int64_t acc = 0;
+    int64_t lastVs = 0;
+    uint64_t seen = 0;
+    double frameMs = 4.0;
+    double hiddenMs = 1.5;
+
+    while (_running.load(std::memory_order_acquire)) {
+        if (_paused.load(std::memory_order_acquire)) {
+            std::this_thread::sleep_for(std::chrono::milliseconds(20));
+            lastVs = 0;
+            continue;
+        }
+
+        int64_t vs = 0;
+        {
+            std::unique_lock<std::mutex> l(_vsLock);
+            bool got = _vsCv.wait_for(l, std::chrono::milliseconds(34), [&]() {
+                return _vsCount != seen || !_running.load(std::memory_order_relaxed);
+            });
+            if (got) {
+                seen = _vsCount;
+                vs = _vsTime;
+            }
+        }
+        if (!_running.load(std::memory_order_acquire)) break;
+
+        if (vs > 0) {
+            int64_t period = lastVs ? (vs - lastVs) : kFrameNs;
+            lastVs = vs;
+            if (period < 4000000 || period > 50000000) period = kFrameNs;
+            acc += period;
+            if (acc < kFrameNs - 2000000) continue;  // 120 Hz display: run every other vsync
+            acc -= kFrameNs;
+            if (acc > kFrameNs) acc = 0;
+        }
+
+        auto t0 = clock::now();
+        auto elapsedMs = [&](clock::time_point a) {
+            return std::chrono::duration<double, std::milli>(clock::now() - a).count();
+        };
+
+        // Keep the audio ring around two frames deep by stretching each frame slightly.
+        int n = kFramesPerTick;
+        int64_t fill = _audioRing.availableFrames();
+        int64_t adj = (kFramesPerTick * 2 - fill) / 64;
+        n += static_cast<int>(std::clamp<int64_t>(adj, -8, 8));
+
+        {
+            std::lock_guard<std::mutex> g(_engineLock);
+            if (!_engine) continue;
+
+            if (_engine->fastForward()) {
+                const int extraFrames = _engine->fastForwardSpeed() - 1;
+                for (int extra = 0; extra < extraFrames && elapsedMs(t0) + hiddenMs + frameMs < 13.5; extra++) {
+                    auto h0 = clock::now();
+                    _engine->runFrame(false);
+                    _engine->audio(skipSamples.data(), kFramesPerTick);
+                    hiddenMs = hiddenMs * 0.8 + elapsedMs(h0) * 0.2;
+                }
+            }
+
+            auto f0 = clock::now();
+            _engine->runFrame(true);
+            frameMs = frameMs * 0.8 + elapsedMs(f0) * 0.2;
+
+            _engine->audio(samples.data(), n);
+            _audioRing.push(samples.data(), static_cast<size_t>(n));
+
+            const int tw = _engine->topW();
+            const int th = _engine->topH();
+            _topW.store(tw, std::memory_order_relaxed);
+            _topH.store(th, std::memory_order_relaxed);
+            _fastForward.store(_engine->fastForwardToggled(), std::memory_order_relaxed);
+
+            const ctd::Snapshot &gs = _engine->snapshot();
+            _scene.store(static_cast<int>(gs.scene), std::memory_order_relaxed);
+            [self trackEventsLocked:gs];
+            if ((gs.frame & 3) == 0) {   // the companion polls at ~10 Hz; 15 Hz copies are plenty
+                std::lock_guard<std::mutex> sl(_snapLock);
+                _gameSnap = gs;
+                _snapGen.fetch_add(1, std::memory_order_release);
+            }
+
+            int ox = 0, oy = 0;
+            screenShift(ox, oy);
+            {
+                std::lock_guard<std::mutex> tl(_topLock);
+                _topSnap.width = tw;
+                _topSnap.height = th;
+                _topSnap.orbitX = ox;
+                _topSnap.orbitY = oy;
+                _topSnap.px.assign(_engine->topPixels(), _engine->topPixels() + static_cast<size_t>(tw) * th);
+                _topSnap.generation++;
+                _topGen.store(_topSnap.generation, std::memory_order_release);
+            }
+            [self noteMotionPixels:_engine->topPixels() width:tw height:th];
+        }
+    }
+}
+
+@end

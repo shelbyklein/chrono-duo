@@ -1,0 +1,592 @@
+// !$*UTF8*$!
+{
+	archiveVersion = 1;
+	classes = {
+	};
+	objectVersion = 77;
+	objects = {
+
+/* Begin PBXBuildFile section */
+		002798C141BA3D1AB9F939AE /* ppu.c in Sources */ = {isa = PBXBuildFile; fileRef = C881A01D5B4F08BB845772F9 /* ppu.c */; settings = {COMPILER_FLAGS = "-O3 -w"; }; };
+		039F729313DF702FC96D0462 /* Metal.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 0E8B789E045A9213834F5929 /* Metal.framework */; };
+		0B99AE7BB93123E856D3CAF5 /* dma.c in Sources */ = {isa = PBXBuildFile; fileRef = AB90AB8CCA91ABE3A61F144E /* dma.c */; settings = {COMPILER_FLAGS = "-O3 -w"; }; };
+		0F9CF2D11610320422766C3E /* dsp.c in Sources */ = {isa = PBXBuildFile; fileRef = 0640791E67F3417AB052B429 /* dsp.c */; settings = {COMPILER_FLAGS = "-O3 -w"; }; };
+		12C94DC70E182BB437FCFCA8 /* DuoHinge.swift in Sources */ = {isa = PBXBuildFile; fileRef = 51D2B46049B34E743C908CBA /* DuoHinge.swift */; };
+		1B557D0F2A718B11C2984F13 /* TouchControlsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7CA50D1776DB7CA4BD531F22 /* TouchControlsView.swift */; };
+		206409C089346469DC14F9CB /* ScreenMetalView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9B2E6C55383810508380973E /* ScreenMetalView.swift */; };
+		292746D317B62CE09A54041C /* MetalKit.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 923771AF77D81F58651F009D /* MetalKit.framework */; };
+		308C823D503DEB2467EC6E95 /* TouchControlDeck.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5B64167C4DB7C6E94EEBE31B /* TouchControlDeck.swift */; };
+		3728BA5486D2BBAACD9C4B82 /* input.c in Sources */ = {isa = PBXBuildFile; fileRef = 8D923EA5CF100177008950E6 /* input.c */; settings = {COMPILER_FLAGS = "-O3 -w"; }; };
+		4A0202772527A02E15BABCFF /* apu.c in Sources */ = {isa = PBXBuildFile; fileRef = 6DB80F2E0963207EC0A62141 /* apu.c */; settings = {COMPILER_FLAGS = "-O3 -w"; }; };
+		50CD5D47072ACF7C6E19268D /* cpu.c in Sources */ = {isa = PBXBuildFile; fileRef = 88887231EEF8D1FEE14524A2 /* cpu.c */; settings = {COMPILER_FLAGS = "-O3 -w"; }; };
+		5686144D7C13B0DB750A55D7 /* snes.c in Sources */ = {isa = PBXBuildFile; fileRef = F0A049EF9D9B4308DF1A9505 /* snes.c */; settings = {COMPILER_FLAGS = "-O3 -w"; }; };
+		5B60A8839BE6753A32D36B02 /* AudioPlayer.swift in Sources */ = {isa = PBXBuildFile; fileRef = A9789E355551091562A1D6A9 /* AudioPlayer.swift */; };
+		5EC2E5689276F86F6769C8BE /* UniformTypeIdentifiers.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = FF8100CF15C19C0CBDADF5EA /* UniformTypeIdentifiers.framework */; };
+		62F573B61ED4BFA3285F1029 /* RomPickerView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 40FE92673396F8FC27AAC7BB /* RomPickerView.swift */; };
+		6514D452C09B8F4474A77919 /* CTEngineBridge.mm in Sources */ = {isa = PBXBuildFile; fileRef = 2B66DF1DA79F2B3D22F1377C /* CTEngineBridge.mm */; };
+		7300996739080AB8936E7C0C /* PrivacyInfo.xcprivacy in Resources */ = {isa = PBXBuildFile; fileRef = BB7745E9050E603FA2CEB0A6 /* PrivacyInfo.xcprivacy */; };
+		7B291F3A6DED043B938F5070 /* GameTouchSurface.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8F251FB1958CA2C088EC6ED2 /* GameTouchSurface.swift */; };
+		7D9AD56766FDFC54F2E5E0A8 /* statehandler.c in Sources */ = {isa = PBXBuildFile; fileRef = BEEA3F8635A9F083A062EB1A /* statehandler.c */; settings = {COMPILER_FLAGS = "-O3 -w"; }; };
+		83BCA865B514B4C600193611 /* CoreHaptics.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 1C25CEEDB49BF4E287CB9430 /* CoreHaptics.framework */; };
+		86479CAAFD65A4558CA397D6 /* ct_engine.cpp in Sources */ = {isa = PBXBuildFile; fileRef = 3E504DCBD786B755601DA6CE /* ct_engine.cpp */; settings = {COMPILER_FLAGS = "-O3"; }; };
+		879BE11DD40BF9F4A32C95DD /* RootView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 80EB9961D5FDBC6372369F7F /* RootView.swift */; };
+		8B5366FD87850FD6C3863B74 /* AVFoundation.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 04F399408BFB3EAC8D1AF6BC /* AVFoundation.framework */; };
+		8B9DF67174AA07BF115097A2 /* spc.c in Sources */ = {isa = PBXBuildFile; fileRef = 2111543BBA9E032B75CFC75A /* spc.c */; settings = {COMPILER_FLAGS = "-O3 -w"; }; };
+		8E96DA77A954B103A89A0F78 /* CTPixelArt.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3588D055B50831BD6C9F51DE /* CTPixelArt.swift */; };
+		9098B0CAEDDE2885E0888B6F /* CompanionView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 68A0DC0BF409C79EAFE9497E /* CompanionView.swift */; };
+		9EA3320B410A3B29B136F5EC /* ChronoDuoApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7932C4E6866FCA02C5AB6D51 /* ChronoDuoApp.swift */; };
+		A1405F45D3560686F8B5404A /* ct_locations.inc in Resources */ = {isa = PBXBuildFile; fileRef = E305B968914087D9090B94E0 /* ct_locations.inc */; };
+		AD46AD5CFA25CE8909239248 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = EA67101C55BB8BFDFF0BF656 /* Assets.xcassets */; };
+		AEB7F5551FE57F5B4241F7B3 /* GamepadManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7D1BA8735D96AF8A3EC29D34 /* GamepadManager.swift */; };
+		DE1399E1ED21DB74B12E0062 /* EmulatorSession.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2A60C2614875D409C294DAC8 /* EmulatorSession.swift */; };
+		DF3F8B832A6485D955D7F9FC /* cart.c in Sources */ = {isa = PBXBuildFile; fileRef = F217100A570C047E3F0BB269 /* cart.c */; settings = {COMPILER_FLAGS = "-O3 -w"; }; };
+		E9098356EEAC821A13DE770B /* HapticEngine.swift in Sources */ = {isa = PBXBuildFile; fileRef = E179227BAA9D2DBE65801F64 /* HapticEngine.swift */; };
+		EB980A18C3799A136D960B7E /* snes_other.c in Sources */ = {isa = PBXBuildFile; fileRef = 5D9BB4321DF65C940324F074 /* snes_other.c */; settings = {COMPILER_FLAGS = "-O3 -w"; }; };
+		F4B7B65ED07B725E565BF558 /* GameController.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 9C4FD00B8E59178B88324B26 /* GameController.framework */; };
+/* End PBXBuildFile section */
+
+/* Begin PBXFileReference section */
+		01CF970864B4CA2B3300F7B6 /* ct_ram.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = ct_ram.h; sourceTree = "<group>"; };
+		04F399408BFB3EAC8D1AF6BC /* AVFoundation.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = AVFoundation.framework; path = System/Library/Frameworks/AVFoundation.framework; sourceTree = SDKROOT; };
+		0640791E67F3417AB052B429 /* dsp.c */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.c; path = dsp.c; sourceTree = "<group>"; };
+		0E8B789E045A9213834F5929 /* Metal.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = Metal.framework; path = System/Library/Frameworks/Metal.framework; sourceTree = SDKROOT; };
+		1C25CEEDB49BF4E287CB9430 /* CoreHaptics.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = CoreHaptics.framework; path = System/Library/Frameworks/CoreHaptics.framework; sourceTree = SDKROOT; };
+		2111543BBA9E032B75CFC75A /* spc.c */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.c; path = spc.c; sourceTree = "<group>"; };
+		2A60C2614875D409C294DAC8 /* EmulatorSession.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EmulatorSession.swift; sourceTree = "<group>"; };
+		2B66DF1DA79F2B3D22F1377C /* CTEngineBridge.mm */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.objcpp; path = CTEngineBridge.mm; sourceTree = "<group>"; };
+		3588D055B50831BD6C9F51DE /* CTPixelArt.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CTPixelArt.swift; sourceTree = "<group>"; };
+		3BD9D633BEA199A861864279 /* cpu.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = cpu.h; sourceTree = "<group>"; };
+		3E504DCBD786B755601DA6CE /* ct_engine.cpp */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.cpp; path = ct_engine.cpp; sourceTree = "<group>"; };
+		404446151791B81A6C78CAFC /* ct_engine.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = ct_engine.h; sourceTree = "<group>"; };
+		40FE92673396F8FC27AAC7BB /* RomPickerView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RomPickerView.swift; sourceTree = "<group>"; };
+		51D2B46049B34E743C908CBA /* DuoHinge.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DuoHinge.swift; sourceTree = "<group>"; };
+		5418E5F68D970F8CD5D0C124 /* snes.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = snes.h; sourceTree = "<group>"; };
+		558EA257D28A284DC5B15CA3 /* statehandler.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = statehandler.h; sourceTree = "<group>"; };
+		568326E28914A64450B2D8F2 /* spc.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = spc.h; sourceTree = "<group>"; };
+		5B64167C4DB7C6E94EEBE31B /* TouchControlDeck.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TouchControlDeck.swift; sourceTree = "<group>"; };
+		5D9BB4321DF65C940324F074 /* snes_other.c */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.c; path = snes_other.c; sourceTree = "<group>"; };
+		6139716D0138013DF5F57BF1 /* dsp.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = dsp.h; sourceTree = "<group>"; };
+		68A0DC0BF409C79EAFE9497E /* CompanionView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CompanionView.swift; sourceTree = "<group>"; };
+		6DB80F2E0963207EC0A62141 /* apu.c */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.c; path = apu.c; sourceTree = "<group>"; };
+		7932C4E6866FCA02C5AB6D51 /* ChronoDuoApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ChronoDuoApp.swift; sourceTree = "<group>"; };
+		7A25816CC95569AAEEACEA3C /* ChronoDuo.app */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.application; path = ChronoDuo.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		7CA50D1776DB7CA4BD531F22 /* TouchControlsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TouchControlsView.swift; sourceTree = "<group>"; };
+		7D1BA8735D96AF8A3EC29D34 /* GamepadManager.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GamepadManager.swift; sourceTree = "<group>"; };
+		80EB9961D5FDBC6372369F7F /* RootView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RootView.swift; sourceTree = "<group>"; };
+		88887231EEF8D1FEE14524A2 /* cpu.c */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.c; path = cpu.c; sourceTree = "<group>"; };
+		8D923EA5CF100177008950E6 /* input.c */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.c; path = input.c; sourceTree = "<group>"; };
+		8F251FB1958CA2C088EC6ED2 /* GameTouchSurface.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GameTouchSurface.swift; sourceTree = "<group>"; };
+		923771AF77D81F58651F009D /* MetalKit.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = MetalKit.framework; path = System/Library/Frameworks/MetalKit.framework; sourceTree = SDKROOT; };
+		9B2E6C55383810508380973E /* ScreenMetalView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ScreenMetalView.swift; sourceTree = "<group>"; };
+		9C4FD00B8E59178B88324B26 /* GameController.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = GameController.framework; path = System/Library/Frameworks/GameController.framework; sourceTree = SDKROOT; };
+		9F1447AEE17CEF6C2E6EE12A /* dma.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = dma.h; sourceTree = "<group>"; };
+		A9789E355551091562A1D6A9 /* AudioPlayer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AudioPlayer.swift; sourceTree = "<group>"; };
+		AB90AB8CCA91ABE3A61F144E /* dma.c */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.c; path = dma.c; sourceTree = "<group>"; };
+		AC1419AA4160BFB114D03907 /* CTEngineBridge.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = CTEngineBridge.h; sourceTree = "<group>"; };
+		BB7745E9050E603FA2CEB0A6 /* PrivacyInfo.xcprivacy */ = {isa = PBXFileReference; path = PrivacyInfo.xcprivacy; sourceTree = "<group>"; };
+		BEEA3F8635A9F083A062EB1A /* statehandler.c */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.c; path = statehandler.c; sourceTree = "<group>"; };
+		C0C4C685354BC3325C39CB63 /* apu.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = apu.h; sourceTree = "<group>"; };
+		C881A01D5B4F08BB845772F9 /* ppu.c */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.c; path = ppu.c; sourceTree = "<group>"; };
+		CB5AD3E9CCD5C309F6AB5143 /* input.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = input.h; sourceTree = "<group>"; };
+		DE074EAD88A44474433E0A3E /* Bridging-Header.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = "Bridging-Header.h"; sourceTree = "<group>"; };
+		E179227BAA9D2DBE65801F64 /* HapticEngine.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HapticEngine.swift; sourceTree = "<group>"; };
+		E305B968914087D9090B94E0 /* ct_locations.inc */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.pascal; path = ct_locations.inc; sourceTree = "<group>"; };
+		E8D3018149FF55ABDCCE14FC /* ppu.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = ppu.h; sourceTree = "<group>"; };
+		EA67101C55BB8BFDFF0BF656 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
+		F0A049EF9D9B4308DF1A9505 /* snes.c */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.c; path = snes.c; sourceTree = "<group>"; };
+		F217100A570C047E3F0BB269 /* cart.c */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.c; path = cart.c; sourceTree = "<group>"; };
+		FEC8B8AF507E9D9542D5AC0D /* cart.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = cart.h; sourceTree = "<group>"; };
+		FF8100CF15C19C0CBDADF5EA /* UniformTypeIdentifiers.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = UniformTypeIdentifiers.framework; path = System/Library/Frameworks/UniformTypeIdentifiers.framework; sourceTree = SDKROOT; };
+/* End PBXFileReference section */
+
+/* Begin PBXFrameworksBuildPhase section */
+		A0C403D3791A81CB708374AF /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				039F729313DF702FC96D0462 /* Metal.framework in Frameworks */,
+				292746D317B62CE09A54041C /* MetalKit.framework in Frameworks */,
+				8B5366FD87850FD6C3863B74 /* AVFoundation.framework in Frameworks */,
+				F4B7B65ED07B725E565BF558 /* GameController.framework in Frameworks */,
+				83BCA865B514B4C600193611 /* CoreHaptics.framework in Frameworks */,
+				5EC2E5689276F86F6769C8BE /* UniformTypeIdentifiers.framework in Frameworks */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXFrameworksBuildPhase section */
+
+/* Begin PBXGroup section */
+		18290DD1D4BA818642ADDE12 /* ChronoDuo */ = {
+			isa = PBXGroup;
+			children = (
+				EA67101C55BB8BFDFF0BF656 /* Assets.xcassets */,
+				DE074EAD88A44474433E0A3E /* Bridging-Header.h */,
+				BB7745E9050E603FA2CEB0A6 /* PrivacyInfo.xcprivacy */,
+				8C87F4DAF1D135F3AF7B19A1 /* Audio */,
+				4DB3FD30551316D16E6E02A2 /* Bridge */,
+				5DD6C9236F80F484ABE11CA7 /* Input */,
+				8C5945E217177AAAF42911F3 /* Render */,
+				E21AA0781B23CDD9A965AD63 /* System */,
+				2FCEF5D3BCE1AE2A6B20D549 /* Views */,
+			);
+			path = ChronoDuo;
+			sourceTree = "<group>";
+		};
+		2FCEF5D3BCE1AE2A6B20D549 /* Views */ = {
+			isa = PBXGroup;
+			children = (
+				7932C4E6866FCA02C5AB6D51 /* ChronoDuoApp.swift */,
+				68A0DC0BF409C79EAFE9497E /* CompanionView.swift */,
+				40FE92673396F8FC27AAC7BB /* RomPickerView.swift */,
+				80EB9961D5FDBC6372369F7F /* RootView.swift */,
+			);
+			path = Views;
+			sourceTree = "<group>";
+		};
+		47C76F7DFF7F92A939A7E0D6 /* Frameworks */ = {
+			isa = PBXGroup;
+			children = (
+				04F399408BFB3EAC8D1AF6BC /* AVFoundation.framework */,
+				1C25CEEDB49BF4E287CB9430 /* CoreHaptics.framework */,
+				9C4FD00B8E59178B88324B26 /* GameController.framework */,
+				0E8B789E045A9213834F5929 /* Metal.framework */,
+				923771AF77D81F58651F009D /* MetalKit.framework */,
+				FF8100CF15C19C0CBDADF5EA /* UniformTypeIdentifiers.framework */,
+			);
+			name = Frameworks;
+			sourceTree = "<group>";
+		};
+		48B83C66B579950D8BB6C9D9 /* Products */ = {
+			isa = PBXGroup;
+			children = (
+				7A25816CC95569AAEEACEA3C /* ChronoDuo.app */,
+			);
+			name = Products;
+			sourceTree = "<group>";
+		};
+		4DB3FD30551316D16E6E02A2 /* Bridge */ = {
+			isa = PBXGroup;
+			children = (
+				AC1419AA4160BFB114D03907 /* CTEngineBridge.h */,
+				2B66DF1DA79F2B3D22F1377C /* CTEngineBridge.mm */,
+			);
+			path = Bridge;
+			sourceTree = "<group>";
+		};
+		5DD6C9236F80F484ABE11CA7 /* Input */ = {
+			isa = PBXGroup;
+			children = (
+				3588D055B50831BD6C9F51DE /* CTPixelArt.swift */,
+				7D1BA8735D96AF8A3EC29D34 /* GamepadManager.swift */,
+				8F251FB1958CA2C088EC6ED2 /* GameTouchSurface.swift */,
+				5B64167C4DB7C6E94EEBE31B /* TouchControlDeck.swift */,
+				7CA50D1776DB7CA4BD531F22 /* TouchControlsView.swift */,
+			);
+			path = Input;
+			sourceTree = "<group>";
+		};
+		8C5945E217177AAAF42911F3 /* Render */ = {
+			isa = PBXGroup;
+			children = (
+				9B2E6C55383810508380973E /* ScreenMetalView.swift */,
+			);
+			path = Render;
+			sourceTree = "<group>";
+		};
+		8C87F4DAF1D135F3AF7B19A1 /* Audio */ = {
+			isa = PBXGroup;
+			children = (
+				A9789E355551091562A1D6A9 /* AudioPlayer.swift */,
+			);
+			path = Audio;
+			sourceTree = "<group>";
+		};
+		9EC44859CCED1F98A6AD949C /* core */ = {
+			isa = PBXGroup;
+			children = (
+				3E504DCBD786B755601DA6CE /* ct_engine.cpp */,
+				404446151791B81A6C78CAFC /* ct_engine.h */,
+				E305B968914087D9090B94E0 /* ct_locations.inc */,
+				01CF970864B4CA2B3300F7B6 /* ct_ram.h */,
+			);
+			name = core;
+			path = ../core;
+			sourceTree = "<group>";
+		};
+		A6E874FFDB61A47B691E9EBD /* lakesnes */ = {
+			isa = PBXGroup;
+			children = (
+				6DB80F2E0963207EC0A62141 /* apu.c */,
+				C0C4C685354BC3325C39CB63 /* apu.h */,
+				F217100A570C047E3F0BB269 /* cart.c */,
+				FEC8B8AF507E9D9542D5AC0D /* cart.h */,
+				88887231EEF8D1FEE14524A2 /* cpu.c */,
+				3BD9D633BEA199A861864279 /* cpu.h */,
+				AB90AB8CCA91ABE3A61F144E /* dma.c */,
+				9F1447AEE17CEF6C2E6EE12A /* dma.h */,
+				0640791E67F3417AB052B429 /* dsp.c */,
+				6139716D0138013DF5F57BF1 /* dsp.h */,
+				8D923EA5CF100177008950E6 /* input.c */,
+				CB5AD3E9CCD5C309F6AB5143 /* input.h */,
+				C881A01D5B4F08BB845772F9 /* ppu.c */,
+				E8D3018149FF55ABDCCE14FC /* ppu.h */,
+				5D9BB4321DF65C940324F074 /* snes_other.c */,
+				F0A049EF9D9B4308DF1A9505 /* snes.c */,
+				5418E5F68D970F8CD5D0C124 /* snes.h */,
+				2111543BBA9E032B75CFC75A /* spc.c */,
+				568326E28914A64450B2D8F2 /* spc.h */,
+				BEEA3F8635A9F083A062EB1A /* statehandler.c */,
+				558EA257D28A284DC5B15CA3 /* statehandler.h */,
+			);
+			name = lakesnes;
+			path = ../third_party/lakesnes;
+			sourceTree = "<group>";
+		};
+		E21AA0781B23CDD9A965AD63 /* System */ = {
+			isa = PBXGroup;
+			children = (
+				51D2B46049B34E743C908CBA /* DuoHinge.swift */,
+				2A60C2614875D409C294DAC8 /* EmulatorSession.swift */,
+				E179227BAA9D2DBE65801F64 /* HapticEngine.swift */,
+			);
+			path = System;
+			sourceTree = "<group>";
+		};
+		F8D53EE19E866882CD9350B7 = {
+			isa = PBXGroup;
+			children = (
+				18290DD1D4BA818642ADDE12 /* ChronoDuo */,
+				9EC44859CCED1F98A6AD949C /* core */,
+				A6E874FFDB61A47B691E9EBD /* lakesnes */,
+				47C76F7DFF7F92A939A7E0D6 /* Frameworks */,
+				48B83C66B579950D8BB6C9D9 /* Products */,
+			);
+			sourceTree = "<group>";
+		};
+/* End PBXGroup section */
+
+/* Begin PBXNativeTarget section */
+		0E1A539D2E946FE265E1C69C /* ChronoDuo */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = 3734E97A41A1F4B8F76FBB95 /* Build configuration list for PBXNativeTarget "ChronoDuo" */;
+			buildPhases = (
+				E7D4020FEA61C49999FABB1A /* Sources */,
+				8D04372A75053A7D282E5B28 /* Resources */,
+				A0C403D3791A81CB708374AF /* Frameworks */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			name = ChronoDuo;
+			packageProductDependencies = (
+			);
+			productName = ChronoDuo;
+			productReference = 7A25816CC95569AAEEACEA3C /* ChronoDuo.app */;
+			productType = "com.apple.product-type.application";
+		};
+/* End PBXNativeTarget section */
+
+/* Begin PBXProject section */
+		455F4405E063A36833F6FB52 /* Project object */ = {
+			isa = PBXProject;
+			attributes = {
+				BuildIndependentTargetsInParallel = YES;
+				LastUpgradeCheck = 1600;
+				TargetAttributes = {
+					0E1A539D2E946FE265E1C69C = {
+						DevelopmentTeam = 9F3MKVW9C5;
+						ProvisioningStyle = Automatic;
+					};
+				};
+			};
+			buildConfigurationList = 6265F3AEC7191FF792C3AD52 /* Build configuration list for PBXProject "ChronoDuo" */;
+			developmentRegion = en;
+			hasScannedForEncodings = 0;
+			knownRegions = (
+				Base,
+				en,
+			);
+			mainGroup = F8D53EE19E866882CD9350B7;
+			minimizedProjectReferenceProxies = 1;
+			preferredProjectObjectVersion = 77;
+			productRefGroup = 48B83C66B579950D8BB6C9D9 /* Products */;
+			projectDirPath = "";
+			projectRoot = "";
+			targets = (
+				0E1A539D2E946FE265E1C69C /* ChronoDuo */,
+			);
+		};
+/* End PBXProject section */
+
+/* Begin PBXResourcesBuildPhase section */
+		8D04372A75053A7D282E5B28 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				AD46AD5CFA25CE8909239248 /* Assets.xcassets in Resources */,
+				7300996739080AB8936E7C0C /* PrivacyInfo.xcprivacy in Resources */,
+				A1405F45D3560686F8B5404A /* ct_locations.inc in Resources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXResourcesBuildPhase section */
+
+/* Begin PBXSourcesBuildPhase section */
+		E7D4020FEA61C49999FABB1A /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				5B60A8839BE6753A32D36B02 /* AudioPlayer.swift in Sources */,
+				6514D452C09B8F4474A77919 /* CTEngineBridge.mm in Sources */,
+				8E96DA77A954B103A89A0F78 /* CTPixelArt.swift in Sources */,
+				9EA3320B410A3B29B136F5EC /* ChronoDuoApp.swift in Sources */,
+				9098B0CAEDDE2885E0888B6F /* CompanionView.swift in Sources */,
+				12C94DC70E182BB437FCFCA8 /* DuoHinge.swift in Sources */,
+				DE1399E1ED21DB74B12E0062 /* EmulatorSession.swift in Sources */,
+				7B291F3A6DED043B938F5070 /* GameTouchSurface.swift in Sources */,
+				AEB7F5551FE57F5B4241F7B3 /* GamepadManager.swift in Sources */,
+				E9098356EEAC821A13DE770B /* HapticEngine.swift in Sources */,
+				62F573B61ED4BFA3285F1029 /* RomPickerView.swift in Sources */,
+				879BE11DD40BF9F4A32C95DD /* RootView.swift in Sources */,
+				206409C089346469DC14F9CB /* ScreenMetalView.swift in Sources */,
+				308C823D503DEB2467EC6E95 /* TouchControlDeck.swift in Sources */,
+				1B557D0F2A718B11C2984F13 /* TouchControlsView.swift in Sources */,
+				4A0202772527A02E15BABCFF /* apu.c in Sources */,
+				DF3F8B832A6485D955D7F9FC /* cart.c in Sources */,
+				50CD5D47072ACF7C6E19268D /* cpu.c in Sources */,
+				86479CAAFD65A4558CA397D6 /* ct_engine.cpp in Sources */,
+				0B99AE7BB93123E856D3CAF5 /* dma.c in Sources */,
+				0F9CF2D11610320422766C3E /* dsp.c in Sources */,
+				3728BA5486D2BBAACD9C4B82 /* input.c in Sources */,
+				002798C141BA3D1AB9F939AE /* ppu.c in Sources */,
+				5686144D7C13B0DB750A55D7 /* snes.c in Sources */,
+				EB980A18C3799A136D960B7E /* snes_other.c in Sources */,
+				8B9DF67174AA07BF115097A2 /* spc.c in Sources */,
+				7D9AD56766FDFC54F2E5E0A8 /* statehandler.c in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXSourcesBuildPhase section */
+
+/* Begin XCBuildConfiguration section */
+		3AEAB9E6D2574CD1827D5297 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				CLANG_CXX_LANGUAGE_STANDARD = "c++17";
+				CLANG_CXX_LIBRARY = "libc++";
+				CODE_SIGN_IDENTITY = "iPhone Developer";
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				DEVELOPMENT_TEAM = 9F3MKVW9C5;
+				GCC_OPTIMIZATION_LEVEL = 3;
+				GENERATE_INFOPLIST_FILE = YES;
+				HEADER_SEARCH_PATHS = (
+					"$(inherited)",
+					"$(PROJECT_DIR)/../third_party/lakesnes",
+					"$(PROJECT_DIR)/../core",
+				);
+				INFOPLIST_KEY_CFBundleDisplayName = "Chrono Duo";
+				INFOPLIST_KEY_ITSAppUsesNonExemptEncryption = NO;
+				INFOPLIST_KEY_LSSupportsOpeningDocumentsInPlace = YES;
+				INFOPLIST_KEY_UIFileSharingEnabled = YES;
+				INFOPLIST_KEY_UILaunchScreen_Generation = YES;
+				INFOPLIST_KEY_UIRequiresFullScreen = NO;
+				INFOPLIST_KEY_UIStatusBarHidden = YES;
+				INFOPLIST_KEY_UISupportedInterfaceOrientations = "UIInterfaceOrientationPortrait UIInterfaceOrientationPortraitUpsideDown UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight";
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+				);
+				MARKETING_VERSION = 0.1;
+				PRODUCT_BUNDLE_IDENTIFIER = com.shelbyklein.chronoduo;
+				SDKROOT = iphoneos;
+				SWIFT_OBJC_BRIDGING_HEADER = "ChronoDuo/Bridging-Header.h";
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Release;
+		};
+		44FAE2A898E0FCAC2CCF133B /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				CLANG_ANALYZER_NONNULL = YES;
+				CLANG_ANALYZER_NUMBER_OBJECT_CONVERSION = YES_AGGRESSIVE;
+				CLANG_CXX_LANGUAGE_STANDARD = "gnu++14";
+				CLANG_CXX_LIBRARY = "libc++";
+				CLANG_ENABLE_MODULES = YES;
+				CLANG_ENABLE_OBJC_ARC = YES;
+				CLANG_ENABLE_OBJC_WEAK = YES;
+				CLANG_WARN_BLOCK_CAPTURE_AUTORELEASING = YES;
+				CLANG_WARN_BOOL_CONVERSION = YES;
+				CLANG_WARN_COMMA = YES;
+				CLANG_WARN_CONSTANT_CONVERSION = YES;
+				CLANG_WARN_DEPRECATED_OBJC_IMPLEMENTATIONS = YES;
+				CLANG_WARN_DIRECT_OBJC_ISA_USAGE = YES_ERROR;
+				CLANG_WARN_DOCUMENTATION_COMMENTS = YES;
+				CLANG_WARN_EMPTY_BODY = YES;
+				CLANG_WARN_ENUM_CONVERSION = YES;
+				CLANG_WARN_INFINITE_RECURSION = YES;
+				CLANG_WARN_INT_CONVERSION = YES;
+				CLANG_WARN_NON_LITERAL_NULL_CONVERSION = YES;
+				CLANG_WARN_OBJC_IMPLICIT_RETAIN_SELF = YES;
+				CLANG_WARN_OBJC_LITERAL_CONVERSION = YES;
+				CLANG_WARN_OBJC_ROOT_CLASS = YES_ERROR;
+				CLANG_WARN_QUOTED_INCLUDE_IN_FRAMEWORK_HEADER = YES;
+				CLANG_WARN_RANGE_LOOP_ANALYSIS = YES;
+				CLANG_WARN_STRICT_PROTOTYPES = YES;
+				CLANG_WARN_SUSPICIOUS_MOVE = YES;
+				CLANG_WARN_UNGUARDED_AVAILABILITY = YES_AGGRESSIVE;
+				CLANG_WARN_UNREACHABLE_CODE = YES;
+				CLANG_WARN__DUPLICATE_METHOD_MATCH = YES;
+				COPY_PHASE_STRIP = NO;
+				DEBUG_INFORMATION_FORMAT = dwarf;
+				ENABLE_STRICT_OBJC_MSGSEND = YES;
+				ENABLE_TESTABILITY = YES;
+				GCC_C_LANGUAGE_STANDARD = gnu11;
+				GCC_DYNAMIC_NO_PIC = NO;
+				GCC_NO_COMMON_BLOCKS = YES;
+				GCC_OPTIMIZATION_LEVEL = 0;
+				GCC_PREPROCESSOR_DEFINITIONS = (
+					"$(inherited)",
+					"DEBUG=1",
+				);
+				GCC_WARN_64_TO_32_BIT_CONVERSION = YES;
+				GCC_WARN_ABOUT_RETURN_TYPE = YES_ERROR;
+				GCC_WARN_UNDECLARED_SELECTOR = YES;
+				GCC_WARN_UNINITIALIZED_AUTOS = YES_AGGRESSIVE;
+				GCC_WARN_UNUSED_FUNCTION = YES;
+				GCC_WARN_UNUSED_VARIABLE = YES;
+				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
+				MTL_ENABLE_DEBUG_INFO = INCLUDE_SOURCE;
+				MTL_FAST_MATH = YES;
+				ONLY_ACTIVE_ARCH = YES;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SDKROOT = iphoneos;
+				SWIFT_ACTIVE_COMPILATION_CONDITIONS = DEBUG;
+				SWIFT_OPTIMIZATION_LEVEL = "-Onone";
+				SWIFT_VERSION = 5.0;
+			};
+			name = Debug;
+		};
+		68BA5484219EE4CECFB3ED1A /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				CLANG_ANALYZER_NONNULL = YES;
+				CLANG_ANALYZER_NUMBER_OBJECT_CONVERSION = YES_AGGRESSIVE;
+				CLANG_CXX_LANGUAGE_STANDARD = "gnu++14";
+				CLANG_CXX_LIBRARY = "libc++";
+				CLANG_ENABLE_MODULES = YES;
+				CLANG_ENABLE_OBJC_ARC = YES;
+				CLANG_ENABLE_OBJC_WEAK = YES;
+				CLANG_WARN_BLOCK_CAPTURE_AUTORELEASING = YES;
+				CLANG_WARN_BOOL_CONVERSION = YES;
+				CLANG_WARN_COMMA = YES;
+				CLANG_WARN_CONSTANT_CONVERSION = YES;
+				CLANG_WARN_DEPRECATED_OBJC_IMPLEMENTATIONS = YES;
+				CLANG_WARN_DIRECT_OBJC_ISA_USAGE = YES_ERROR;
+				CLANG_WARN_DOCUMENTATION_COMMENTS = YES;
+				CLANG_WARN_EMPTY_BODY = YES;
+				CLANG_WARN_ENUM_CONVERSION = YES;
+				CLANG_WARN_INFINITE_RECURSION = YES;
+				CLANG_WARN_INT_CONVERSION = YES;
+				CLANG_WARN_NON_LITERAL_NULL_CONVERSION = YES;
+				CLANG_WARN_OBJC_IMPLICIT_RETAIN_SELF = YES;
+				CLANG_WARN_OBJC_LITERAL_CONVERSION = YES;
+				CLANG_WARN_OBJC_ROOT_CLASS = YES_ERROR;
+				CLANG_WARN_QUOTED_INCLUDE_IN_FRAMEWORK_HEADER = YES;
+				CLANG_WARN_RANGE_LOOP_ANALYSIS = YES;
+				CLANG_WARN_STRICT_PROTOTYPES = YES;
+				CLANG_WARN_SUSPICIOUS_MOVE = YES;
+				CLANG_WARN_UNGUARDED_AVAILABILITY = YES_AGGRESSIVE;
+				CLANG_WARN_UNREACHABLE_CODE = YES;
+				CLANG_WARN__DUPLICATE_METHOD_MATCH = YES;
+				COPY_PHASE_STRIP = NO;
+				DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym";
+				ENABLE_NS_ASSERTIONS = NO;
+				ENABLE_STRICT_OBJC_MSGSEND = YES;
+				GCC_C_LANGUAGE_STANDARD = gnu11;
+				GCC_NO_COMMON_BLOCKS = YES;
+				GCC_WARN_64_TO_32_BIT_CONVERSION = YES;
+				GCC_WARN_ABOUT_RETURN_TYPE = YES_ERROR;
+				GCC_WARN_UNDECLARED_SELECTOR = YES;
+				GCC_WARN_UNINITIALIZED_AUTOS = YES_AGGRESSIVE;
+				GCC_WARN_UNUSED_FUNCTION = YES;
+				GCC_WARN_UNUSED_VARIABLE = YES;
+				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
+				MTL_ENABLE_DEBUG_INFO = NO;
+				MTL_FAST_MATH = YES;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SDKROOT = iphoneos;
+				SWIFT_COMPILATION_MODE = wholemodule;
+				SWIFT_OPTIMIZATION_LEVEL = "-O";
+				SWIFT_VERSION = 5.0;
+			};
+			name = Release;
+		};
+		A2E409A797C5915534C69A44 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				CLANG_CXX_LANGUAGE_STANDARD = "c++17";
+				CLANG_CXX_LIBRARY = "libc++";
+				CODE_SIGN_IDENTITY = "iPhone Developer";
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				DEVELOPMENT_TEAM = 9F3MKVW9C5;
+				ENABLE_DEBUG_DYLIB = NO;
+				GENERATE_INFOPLIST_FILE = YES;
+				HEADER_SEARCH_PATHS = (
+					"$(inherited)",
+					"$(PROJECT_DIR)/../third_party/lakesnes",
+					"$(PROJECT_DIR)/../core",
+				);
+				INFOPLIST_KEY_CFBundleDisplayName = "Chrono Duo";
+				INFOPLIST_KEY_ITSAppUsesNonExemptEncryption = NO;
+				INFOPLIST_KEY_LSSupportsOpeningDocumentsInPlace = YES;
+				INFOPLIST_KEY_UIFileSharingEnabled = YES;
+				INFOPLIST_KEY_UILaunchScreen_Generation = YES;
+				INFOPLIST_KEY_UIRequiresFullScreen = NO;
+				INFOPLIST_KEY_UIStatusBarHidden = YES;
+				INFOPLIST_KEY_UISupportedInterfaceOrientations = "UIInterfaceOrientationPortrait UIInterfaceOrientationPortraitUpsideDown UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight";
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+				);
+				MARKETING_VERSION = 0.1;
+				PRODUCT_BUNDLE_IDENTIFIER = com.shelbyklein.chronoduo;
+				SDKROOT = iphoneos;
+				SWIFT_OBJC_BRIDGING_HEADER = "ChronoDuo/Bridging-Header.h";
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Debug;
+		};
+/* End XCBuildConfiguration section */
+
+/* Begin XCConfigurationList section */
+		3734E97A41A1F4B8F76FBB95 /* Build configuration list for PBXNativeTarget "ChronoDuo" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				A2E409A797C5915534C69A44 /* Debug */,
+				3AEAB9E6D2574CD1827D5297 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Debug;
+		};
+		6265F3AEC7191FF792C3AD52 /* Build configuration list for PBXProject "ChronoDuo" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				44FAE2A898E0FCAC2CCF133B /* Debug */,
+				68BA5484219EE4CECFB3ED1A /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Debug;
+		};
+/* End XCConfigurationList section */
+	};
+	rootObject = 455F4405E063A36833F6FB52 /* Project object */;
+}

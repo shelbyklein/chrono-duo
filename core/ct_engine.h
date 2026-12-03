@@ -1,0 +1,138 @@
+// ChronoDuo core: runs the player's own Chrono Trigger (USA) SNES ROM on LakeSnes
+// and reads the game's state for the companion screen. Shared by the iOS app and
+// the headless test tool. No game content lives here: names, items and text are
+// read from the ROM at runtime.
+#pragma once
+#include <cstddef>
+#include <cstdint>
+#include <string>
+#include <vector>
+
+struct Snes;
+
+namespace ctd {
+
+// SNES pad bit order (matches LakeSnes snes_setButtonState).
+enum Button { kB, kY, kSelect, kStart, kUp, kDown, kLeft, kRight, kA, kX, kL, kR, kButtonCount };
+
+enum class RomCheck { Ok, WrongSize, WrongGame };
+
+struct Member {
+  int id = -1;              // 0 Crono .. 6 Magus
+  std::string name;
+  int hp = 0, maxHp = 0, mp = 0, maxMp = 0;
+  int level = 0, exp = 0, expNext = 0;
+  int power = 0, stamina = 0, speed = 0, magic = 0, hit = 0, evade = 0, mdef = 0;
+  int attack = 0, defense = 0;
+  int weapon = 0, armor = 0, helmet = 0, accessory = 0;   // item ids
+  // In battle only: 0..255 ATB fill (-1 unknown).
+  int atb = -1;
+};
+
+struct Item { int id = 0; int count = 0; };
+
+struct Enemy {
+  int slot = 0;
+  int hp = 0, maxHp = 0;
+  std::string name;
+};
+
+enum class Scene { Boot, Title, Field, WorldMap, Battle, Menu, Other };
+
+struct Snapshot {
+  bool inGame = false;       // a save is loaded / new game started (party slot 1 set)
+  Scene scene = Scene::Boot;
+  int party[3] = {-1, -1, -1};
+  int reserve[6] = {-1, -1, -1, -1, -1, -1};
+  Member chars[7];
+  int gold = 0;
+  int playSeconds = 0;
+  int location = -1;
+  std::string locationName;
+  std::vector<Item> items;
+  std::vector<Enemy> enemies;
+  uint64_t frame = 0;
+};
+
+class Engine {
+ public:
+  Engine();
+  ~Engine();
+  Engine(const Engine&) = delete;
+  Engine& operator=(const Engine&) = delete;
+
+  // Accepts the unmodified Chrono Trigger (USA) ROM, with or without a 512-byte copier header.
+  static RomCheck checkRom(const uint8_t* data, size_t size);
+  // saveDir: where the battery save (chrono.srm), resume state and settings live.
+  bool loadRom(const uint8_t* data, size_t size, const std::string& saveDir);
+  bool loaded() const { return snes_ != nullptr; }
+
+  void setButton(int button, bool pressed);
+  void releaseAll();
+  // Extra columns either side of the 256-pixel picture (0 = original 4:3).
+  void setWidescreen(int extraColumns);
+  int widescreen() const { return wideExtra_; }
+  void setOverclock(bool on);
+
+  void runFrame(bool shown = true);
+  void audio(int16_t* interleavedStereo, int frames);   // samples for the frame just run
+
+  const uint32_t* topPixels() const { return top_.data(); }   // 0x00RRGGBB
+  int topW() const { return topW_; }
+  int topH() const { return 224; }
+
+  // Game state, refreshed after every runFrame.
+  const Snapshot& snapshot() const { return snap_; }
+  std::string itemName(int id) const;
+  std::string techName(int id) const;
+  static const char* locationName(int id);
+
+  // Fast-forward: the frontend runs extra frames per refresh while on.
+  bool fastForward() const { return ffHold_ || ffToggle_; }
+  bool fastForwardToggled() const { return ffToggle_; }
+  void setFastForwardHold(bool on) { ffHold_ = on; }
+  void setFastForwardToggle(bool on) { ffToggle_ = on; }
+  bool toggleFastForward() { ffToggle_ = !ffToggle_; return ffToggle_; }
+  int fastForwardSpeed() const { return ffSpeed_; }
+  void setFastForwardSpeed(int s) { ffSpeed_ = s < 2 ? 2 : s > 8 ? 8 : s; }
+
+  // Saves.
+  void flush();                       // write the battery save if it changed
+  void suspend();                     // flush + resume snapshot
+  bool resumeAvailable() const;
+  bool resume();                      // load the resume snapshot (deleted after use)
+  bool saveState(int slot);
+  bool loadState(int slot);
+  bool hasState(int slot) const;
+  // An .srm from a cartridge or emulator replaces ours (old one kept as .before-import).
+  // 0 ok, 1 not a Chrono Trigger save, 2 write failed.
+  int importSave(const uint8_t* data, size_t size);
+  void reset();
+
+  // Development access.
+  Snes* snes() { return snes_; }
+  const uint8_t* wram() const;
+  uint8_t ram8(uint32_t adr) const;      // $7E0000-$7FFFFF or $0000-$1FFFF offset
+  uint16_t ram16(uint32_t adr) const;
+
+ private:
+  void readState();
+  std::string decodeText(const uint8_t* p, int len) const;
+  std::string statePath(int slot) const;
+
+  Snes* snes_ = nullptr;
+  std::vector<uint8_t> rom_;
+  std::vector<uint32_t> top_;
+  int wideExtra_ = 0;
+  int topW_ = 256;
+  bool ffHold_ = false, ffToggle_ = false;
+  int ffSpeed_ = 3;
+  bool held_[kButtonCount] = {};
+  Snapshot snap_;
+  uint64_t frame_ = 0;
+  std::string saveDir_, srmPath_;
+  std::vector<uint8_t> lastSram_;
+  int flushTimer_ = 0;
+};
+
+}  // namespace ctd

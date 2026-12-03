@@ -11,3 +11,12 @@ app/.cxx/
 # decoded DS-ROM maps (derived from the user-owned ROM; never committed)
 ds_maps_out/
 __pycache__/
+
+# user-owned ROMs/saves used for local testing (never committed)
+rom/
+ios/build/
+tools/headless/out/
+tools/headless/ct-headless
+*.sfc
+*.smc
+*.srm

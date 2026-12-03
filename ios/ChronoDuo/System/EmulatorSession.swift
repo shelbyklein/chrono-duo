@@ -1,0 +1,425 @@
+import Foundation
+import Observation
+import QuartzCore
+import SwiftUI
+import UIKit
+
+enum ControlMode: String, CaseIterable, Identifiable {
+    case hybrid         // touch on the game screen + bottom deck with stick and A/B
+    case touchScreen    // touch on the game screen + bottom deck with big A/B pads
+    case touchPad       // classic flanking D-pad + A/B/X/Y
+    case controllerOnly // physical gamepad only
+
+    var id: String { rawValue }
+
+    var label: String {
+        switch self {
+        case .hybrid: return "Hybrid"
+        case .touchScreen: return "Touch"
+        case .touchPad: return "Pad"
+        case .controllerOnly: return "Controller"
+        }
+    }
+}
+
+enum CompanionTab: String, CaseIterable, Identifiable {
+    case party, items, journey
+    var id: String { rawValue }
+    var title: String {
+        switch self {
+        case .party: return "Party"
+        case .items: return "Items"
+        case .journey: return "Journey"
+        }
+    }
+}
+
+enum CompanionAction {
+    case nextTab, prevTab, scrollUp, scrollDown
+}
+
+/// Runs the Chrono Trigger engine: 60 Hz pacing from the display link, audio, controls,
+/// OLED idle care, the ROM and save files, and the companion screen's game state.
+@Observable
+final class EmulatorSession {
+    let bridge = CTEngineBridge()
+    let hinge = HingeObserver()
+    let haptics = HapticEngine()
+    let audio: AudioPlayer
+    let gamepad: GamepadManager
+
+    var isRunning = false
+    var isPaused = false
+    var romError: String? = nil
+    var topWidth: Int = 256
+    var topHeight: Int = 224
+    var isFastForward = false
+    var scene: CTScene = .boot
+    var game: CTGameSnapshot? = nil
+    var companionTab: CompanionTab = .party
+    var companionScrollRequest = 0   // +1 / -1 nudges from the controller's right stick
+    var revealEnemyHP: Bool {
+        didSet { UserDefaults.standard.set(revealEnemyHP, forKey: "ChronoRevealEnemyHP") }
+    }
+
+    var controlMode: ControlMode {
+        didSet {
+            UserDefaults.standard.set(controlMode.rawValue, forKey: "ChronoControlMode")
+            gamepad.releaseAll()
+        }
+    }
+
+    /// Companion on top, game on the bottom (right above the touch controls).
+    var swapScreens: Bool {
+        didSet { UserDefaults.standard.set(swapScreens, forKey: "ChronoSwapScreens") }
+    }
+
+    var fastForwardSpeed: Int {
+        didSet {
+            UserDefaults.standard.set(fastForwardSpeed, forKey: "ChronoFFSpeed")
+            bridge.setFastForwardSpeed(fastForwardSpeed)
+        }
+    }
+
+    /// Faster emulated CPU: removes the SNES's battle slowdown.
+    var overclock: Bool {
+        didSet {
+            UserDefaults.standard.set(overclock, forKey: "ChronoOverclock")
+            bridge.setOverclock(overclock)
+        }
+    }
+
+    var showTouchPad: Bool { controlMode == .touchPad && !gamepad.hasPhysicalController }
+    var directTouchEnabled: Bool { controlMode == .hybrid || controlMode == .touchScreen }
+
+    var presentRomPicker = false
+    var presentSaveImporter = false
+    var presentQuickMenu = false
+    var statusBanner: String? = nil
+    var stateSlotsUsed: [Bool] = [false, false, false]
+
+    private var displayLink: CADisplayLink?
+    private var lastInputTime = CACurrentMediaTime()
+    private var idleDimmed = false
+    private var idleSleepAllowed = false
+    private var bannerTask: Task<Void, Never>?
+    private var lastSnapshotGen: UInt64 = 0
+    private var tick = 0
+
+    private var documentsDir: URL {
+        FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
+    }
+    private var savesDir: URL { documentsDir.appendingPathComponent("Saves", isDirectory: true) }
+    private var storedRomURL: URL { documentsDir.appendingPathComponent("ChronoTrigger.sfc") }
+
+    init() {
+        let d = UserDefaults.standard
+        if let raw = d.string(forKey: "ChronoControlMode"), let saved = ControlMode(rawValue: raw) {
+            controlMode = saved
+        } else {
+            controlMode = .hybrid
+        }
+        swapScreens = d.bool(forKey: "ChronoSwapScreens")
+        fastForwardSpeed = d.object(forKey: "ChronoFFSpeed") as? Int ?? 3
+        overclock = d.object(forKey: "ChronoOverclock") as? Bool ?? true
+        revealEnemyHP = d.bool(forKey: "ChronoRevealEnemyHP")
+        audio = AudioPlayer(bridge: bridge)
+        var activityHook: () -> Void = {}
+        gamepad = GamepadManager(bridge: bridge, onInputActivity: { activityHook() })
+        activityHook = { [weak self] in self?.noteInputActivity() }
+        gamepad.onCompanion = { [weak self] action in self?.handleCompanion(action) }
+
+        ensureDirectories()
+        attemptAutoStart()
+    }
+
+    deinit {
+        stopDisplayLink()
+        audio.stop()
+        bridge.stop()
+    }
+
+    var topAspectRatio: CGFloat { CGFloat(max(1, topWidth)) / CGFloat(max(1, topHeight)) }
+
+    func ensureDirectories() {
+        try? FileManager.default.createDirectory(at: savesDir, withIntermediateDirectories: true)
+    }
+
+    private func attemptAutoStart() {
+        // Dev / simulator: -ChronoDuoRom /abs/path/to/rom.sfc
+        if let argPath = UserDefaults.standard.string(forKey: "ChronoDuoRom"),
+           FileManager.default.fileExists(atPath: argPath),
+           startWithROM(at: URL(fileURLWithPath: argPath)) {
+            return
+        }
+        if FileManager.default.fileExists(atPath: storedRomURL.path) {
+            if !startWithROM(at: storedRomURL) {
+                try? FileManager.default.removeItem(at: storedRomURL)
+                romError = "The stored ROM is not an unmodified Chrono Trigger (USA) ROM."
+            }
+            return
+        }
+        // A .sfc / .smc copied into the app's folder in Files.
+        if let items = try? FileManager.default.contentsOfDirectory(at: documentsDir, includingPropertiesForKeys: nil),
+           let candidate = items.first(where: { ["sfc", "smc"].contains($0.pathExtension.lowercased()) }) {
+            if CTEngineBridge.checkROM(atPath: candidate.path) == .ok {
+                try? FileManager.default.copyItem(at: candidate, to: storedRomURL)
+                _ = startWithROM(at: storedRomURL)
+            }
+        }
+    }
+
+    @discardableResult
+    func importAndStartROM(from pickedURL: URL) -> Bool {
+        let accessed = pickedURL.startAccessingSecurityScopedResource()
+        defer { if accessed { pickedURL.stopAccessingSecurityScopedResource() } }
+        ensureDirectories()
+
+        let tmp = FileManager.default.temporaryDirectory.appendingPathComponent("rom-check.bin")
+        do {
+            let data = try Data(contentsOf: pickedURL)
+            try data.write(to: tmp, options: .atomic)
+        } catch {
+            romError = "Could not read that file (\(error.localizedDescription))."
+            return false
+        }
+        defer { try? FileManager.default.removeItem(at: tmp) }
+
+        switch CTEngineBridge.checkROM(atPath: tmp.path) {
+        case .ok:
+            break
+        case .wrongSize:
+            romError = "That isn't the Chrono Trigger (USA) SNES ROM. It should be 4 MB (an .sfc or .smc file)."
+            return false
+        case .wrongGame:
+            romError = "That 4 MB ROM isn't the original, unmodified Chrono Trigger (USA). Japanese, European and hacked ROMs aren't supported."
+            return false
+        default:
+            romError = "Could not read that file."
+            return false
+        }
+
+        if isRunning { stopEmulation() }
+        do {
+            try? FileManager.default.removeItem(at: storedRomURL)
+            try FileManager.default.copyItem(at: tmp, to: storedRomURL)
+        } catch {
+            romError = "Could not store the ROM (\(error.localizedDescription))."
+            return false
+        }
+        guard startWithROM(at: storedRomURL) else {
+            romError = "The ROM could not be started."
+            return false
+        }
+        romError = nil
+        return true
+    }
+
+    @discardableResult
+    private func startWithROM(at url: URL) -> Bool {
+        ensureDirectories()
+        guard bridge.start(withROMPath: url.path, saveDirectory: savesDir.path) else { return false }
+        bridge.setFastForwardSpeed(fastForwardSpeed)
+        bridge.setOverclock(overclock)
+        if bridge.resumeAvailable() && bridge.resumeSuspended() {
+            showBanner("Picked up where you left off.")
+        }
+        topWidth = bridge.topWidth
+        topHeight = bridge.topHeight
+        isRunning = true
+        isPaused = false
+        romError = nil
+        refreshStateSlots()
+        noteInputActivity()
+        UIApplication.shared.isIdleTimerDisabled = true
+        audio.start()
+        startDisplayLink()
+        return true
+    }
+
+    func stopEmulation() {
+        stopDisplayLink()
+        gamepad.releaseAll()
+        audio.stop()
+        bridge.stop()
+        isRunning = false
+        isPaused = false
+        game = nil
+        UIApplication.shared.isIdleTimerDisabled = false
+    }
+
+    func handleScenePhase(_ phase: ScenePhase) {
+        guard isRunning else { return }
+        switch phase {
+        case .active:
+            setPaused(false)
+            noteInputActivity()
+        case .inactive, .background:
+            setPaused(true)
+        @unknown default:
+            break
+        }
+    }
+
+    func setPaused(_ paused: Bool) {
+        guard isRunning, isPaused != paused else { return }
+        isPaused = paused
+        if paused {
+            gamepad.releaseAll()
+            audio.pause()
+            bridge.setPaused(true)
+            UIApplication.shared.isIdleTimerDisabled = false
+        } else {
+            bridge.setPaused(false)
+            audio.resume()
+            UIApplication.shared.isIdleTimerDisabled = !idleSleepAllowed
+        }
+    }
+
+    // MARK: - Saves
+
+    func importBatterySave(from pickedURL: URL) {
+        let accessed = pickedURL.startAccessingSecurityScopedResource()
+        defer { if accessed { pickedURL.stopAccessingSecurityScopedResource() } }
+        var data: Data? = nil
+        if let raw = try? Data(contentsOf: pickedURL), raw.count <= 1_048_576 { data = raw }
+        switch bridge.importSave(data) {
+        case 0: showBanner("Save imported. The game restarted; pick Continue.")
+        case 1: showBanner("That file isn't a Chrono Trigger (SNES) save.")
+        case 2: showBanner("Could not write the imported save.")
+        default: showBanner("Could not read that save file.")
+        }
+    }
+
+    func saveState(_ slot: Int) {
+        if bridge.saveStateSlot(slot) {
+            haptics.play(.click)
+            showBanner("Saved to quick slot \(slot + 1).")
+        } else {
+            showBanner("Could not save.")
+        }
+        refreshStateSlots()
+    }
+
+    func loadState(_ slot: Int) {
+        if bridge.loadStateSlot(slot) {
+            gamepad.releaseAll()
+            showBanner("Loaded quick slot \(slot + 1).")
+        } else {
+            showBanner("Quick slot \(slot + 1) is empty.")
+        }
+    }
+
+    func resetGame() {
+        gamepad.releaseAll()
+        bridge.resetGame()
+        showBanner("Reset.")
+    }
+
+    func refreshStateSlots() {
+        stateSlotsUsed = (0..<3).map { bridge.hasStateSlot($0) }
+    }
+
+    func toggleFastForward() {
+        bridge.toggleFastForward()
+        isFastForward = bridge.isFastForward
+        noteInputActivity()
+    }
+
+    func handleCompanion(_ action: CompanionAction) {
+        let tabs = CompanionTab.allCases
+        let i = tabs.firstIndex(of: companionTab) ?? 0
+        switch action {
+        case .nextTab: companionTab = tabs[(i + 1) % tabs.count]
+        case .prevTab: companionTab = tabs[(i + tabs.count - 1) % tabs.count]
+        case .scrollUp: companionScrollRequest -= 1
+        case .scrollDown: companionScrollRequest += 1
+        }
+        noteInputActivity()
+    }
+
+    func noteInputActivity() {
+        lastInputTime = CACurrentMediaTime()
+        if idleDimmed || idleSleepAllowed {
+            idleDimmed = false
+            idleSleepAllowed = false
+            if isRunning && !isPaused { UIApplication.shared.isIdleTimerDisabled = true }
+        }
+    }
+
+    var isDimmed: Bool { idleDimmed }
+
+    func showBanner(_ text: String) {
+        statusBanner = text
+        bannerTask?.cancel()
+        bannerTask = Task { @MainActor in
+            try? await Task.sleep(for: .seconds(3.0))
+            if !Task.isCancelled { statusBanner = nil }
+        }
+    }
+
+    // MARK: - Display link
+
+    private func startDisplayLink() {
+        stopDisplayLink()
+        let link = CADisplayLink(target: DisplayLinkProxy(self), selector: #selector(DisplayLinkProxy.tick(_:)))
+        link.preferredFrameRateRange = CAFrameRateRange(minimum: 60, maximum: 60, preferred: 60)
+        link.add(to: .main, forMode: .common)
+        displayLink = link
+    }
+
+    private func stopDisplayLink() {
+        displayLink?.invalidate()
+        displayLink = nil
+    }
+
+    fileprivate func onDisplayLink(_ link: CADisplayLink) {
+        guard isRunning else { return }
+        bridge.vsync(withTimestampNanos: Int64(link.timestamp * 1_000_000_000.0))
+
+        let h = bridge.takeHaptic()
+        if h != .none { haptics.play(h) }
+
+        if bridge.topWidth != topWidth || bridge.topHeight != topHeight {
+            topWidth = bridge.topWidth
+            topHeight = bridge.topHeight
+        }
+        let ff = bridge.isFastForward
+        if ff != isFastForward { isFastForward = ff }
+        let sc = bridge.scene
+        if sc != scene {
+            scene = sc
+            // A battle brings the companion's party tab forward (HP and ATB at a glance).
+            if sc == .battle { companionTab = .party }
+        }
+
+        tick += 1
+        if tick % 6 == 0 {
+            let gen = bridge.snapshotGeneration
+            if gen != lastSnapshotGen {
+                lastSnapshotGen = gen
+                game = bridge.copySnapshot()
+            }
+        }
+        updateIdleCare()
+    }
+
+    private func updateIdleCare() {
+        guard !isPaused else { return }
+        let idleSeconds = Int(CACurrentMediaTime() - lastInputTime)
+        let still = bridge.stillSeconds >= 60
+        let shouldDim = (idleSeconds >= 5 * 60 && still) || idleSeconds >= 10 * 60
+        let shouldSleep = (idleSeconds >= 15 * 60 && still) || idleSeconds >= 30 * 60
+        if shouldDim != idleDimmed { idleDimmed = shouldDim }
+        if shouldSleep != idleSleepAllowed {
+            idleSleepAllowed = shouldSleep
+            UIApplication.shared.isIdleTimerDisabled = !shouldSleep
+        }
+    }
+
+    private final class DisplayLinkProxy: NSObject {
+        weak var owner: EmulatorSession?
+        init(_ owner: EmulatorSession) { self.owner = owner }
+        @objc func tick(_ link: CADisplayLink) { owner?.onDisplayLink(link) }
+    }
+}

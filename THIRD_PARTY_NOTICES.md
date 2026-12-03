@@ -64,3 +64,17 @@ property of Square Enix; the Nintendo DS release is likewise not included.
 ChronoDuo loads the official Android game the user has installed and, if the
 user supplies their own DS ROM, decodes map images from it on the device.
 Nothing derived from either is distributed with this project.
+
+## LakeSnes (iOS version)
+
+SNES emulator core in `third_party/lakesnes`, as modified by EarthboundDS (dylosama/EarthboundDS).
+MIT License, Copyright (c) 2021-2023 angelo_wf and contributors. See `third_party/lakesnes/LICENSE.txt`.
+
+## stb_image_write (headless tool only)
+
+`third_party/stb/stb_image_write.h`, public domain / MIT, Sean Barrett.
+
+## iOS shell
+
+The iOS shell in `ios/ChronoDuo` is adapted from EarthBound Duo, the iOS port of
+dylosama/EarthboundDS (MIT).
