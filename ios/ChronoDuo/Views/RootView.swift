@@ -26,7 +26,6 @@ struct RootView: View {
             let isCover = forcedCover || DuoDevice.isCover(size)
             let isLandscape = size.width > size.height
             let isUnfoldedInner = !isCover && min(size.width, size.height) >= DuoDevice.coverLimit
-            let isCompactLandscape = !isUnfoldedInner && isLandscape
 
             ZStack {
                 Color.black.ignoresSafeArea()
@@ -114,7 +113,10 @@ struct RootView: View {
 
     /// True when the dedicated bottom 1/3 touch control deck should be reserved below the companion.
     private var showBottomTouchDeck: Bool {
-        session.directTouchEnabled && !session.gamepad.hasPhysicalController
+        #if DEBUG
+        if UserDefaults.standard.bool(forKey: "ChronoDuoForceDeck") { return true }
+        #endif
+        return session.directTouchEnabled && !session.gamepad.hasPhysicalController
     }
 
     /// Hinge seam spacing and inner corner radius for unfolded dual-screen layouts,

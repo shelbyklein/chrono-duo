@@ -6,41 +6,41 @@ import UIKit
 
 /// Chrono Duo palette, sampled from the game's grey menu windows.
 enum CTTheme {
-    static let hexBg: UInt32 = 0x182028
-    static let hexBg2: UInt32 = 0x212929
-    static let hexPanel: UInt32 = 0x5a636b
-    static let hexPanelHi: UInt32 = 0x7b848c
-    static let hexBorder: UInt32 = 0xadb5b5
-    static let hexText: UInt32 = 0xf8f8f8
-    static let hexDim: UInt32 = 0x889090
+    static let hexBg: UInt32 = 0x12171d
+    static let hexBg2: UInt32 = 0x1f262d
+    static let hexPanel: UInt32 = 0x262d35
+    static let hexPanelHi: UInt32 = 0x404954
+    static let hexBorder: UInt32 = 0x96a0a8
+    static let hexText: UInt32 = 0xf4f6f8
+    static let hexDim: UInt32 = 0x848e96
     static let hexAccent: UInt32 = 0xf8d860
     static let hexBright: UInt32 = 0xffffff
-    static let hexBarBg: UInt32 = 0x081010
+    static let hexBarBg: UInt32 = 0x080c10
 
-    static let bg = Color(red: 0x18 / 255.0, green: 0x20 / 255.0, blue: 0x28 / 255.0)
-    static let bg2 = Color(red: 0x21 / 255.0, green: 0x29 / 255.0, blue: 0x29 / 255.0)
-    static let panel = Color(red: 0x5a / 255.0, green: 0x63 / 255.0, blue: 0x6b / 255.0)
-    static let panelHi = Color(red: 0x7b / 255.0, green: 0x84 / 255.0, blue: 0x8c / 255.0)
-    static let border = Color(red: 0xad / 255.0, green: 0xb5 / 255.0, blue: 0xb5 / 255.0)
-    static let text = Color(red: 0xf8 / 255.0, green: 0xf8 / 255.0, blue: 0xf8 / 255.0)
-    static let dim = Color(red: 0x88 / 255.0, green: 0x90 / 255.0, blue: 0x90 / 255.0)
+    static let bg = Color(red: 0x12 / 255.0, green: 0x17 / 255.0, blue: 0x1d / 255.0)
+    static let bg2 = Color(red: 0x1f / 255.0, green: 0x26 / 255.0, blue: 0x2d / 255.0)
+    static let panel = Color(red: 0x26 / 255.0, green: 0x2d / 255.0, blue: 0x35 / 255.0)
+    static let panelHi = Color(red: 0x40 / 255.0, green: 0x49 / 255.0, blue: 0x54 / 255.0)
+    static let border = Color(red: 0x96 / 255.0, green: 0xa0 / 255.0, blue: 0xa8 / 255.0)
+    static let text = Color(red: 0xf4 / 255.0, green: 0xf6 / 255.0, blue: 0xf8 / 255.0)
+    static let dim = Color(red: 0x84 / 255.0, green: 0x8e / 255.0, blue: 0x96 / 255.0)
     static let accent = Color(red: 0xf8 / 255.0, green: 0xd8 / 255.0, blue: 0x60 / 255.0)
     static let bright = Color(red: 0xff / 255.0, green: 0xff / 255.0, blue: 0xff / 255.0)
-    static let barBg = Color(red: 0x08 / 255.0, green: 0x10 / 255.0, blue: 0x10 / 255.0)
+    static let barBg = Color(red: 0x08 / 255.0, green: 0x0c / 255.0, blue: 0x10 / 255.0)
 
-    // Menu window chrome (sampled from the game's default grey window style).
-    static let frameDark: UInt32 = 0x4a4242
-    static let frameMid: UInt32 = 0x8c8c94
-    static let frameLight: UInt32 = 0xadb5b5
-    static let frameHi: UInt32 = 0xe8eef0
-    static let stoneLight: [UInt32] = [0x636b73, 0x6b737b, 0x737b84, 0x5a636b, 0x7b848c, 0x525a63]
-    static let stoneDark: [UInt32] = [0x293131, 0x292931, 0x313139, 0x212929, 0x313939, 0x212129]
-    static let stoneTan: [UInt32] = [0xbdb5a5, 0xa59c94, 0xbdb5a5, 0xcec6ad, 0x948c8c, 0xa59c94]
+    // Menu window chrome (darkened Chrono grey stone windows with crisp silver bevels).
+    static let frameDark: UInt32 = 0x0e1216
+    static let frameMid: UInt32 = 0x606872
+    static let frameLight: UInt32 = 0x949ea6
+    static let frameHi: UInt32 = 0xc8d2da
+    static let stoneLight: [UInt32] = [0x38414b, 0x3e4752, 0x444e59, 0x323b45, 0x4a5460, 0x2e3640]
+    static let stoneDark: [UInt32] = [0x1f262d, 0x222930, 0x262d35, 0x1b2128, 0x293139, 0x181e24]
+    static let stoneBackdrop: [UInt32] = [0x12171d, 0x151b22, 0x10151b, 0x181f27, 0x0e1217, 0x161c24]
     // Text palettes (shadow, mid, body), from the game's BG3 palettes.
-    static let textWhite: (UInt32, UInt32, UInt32) = (0x182028, 0x889090, 0xf8f8f8)
-    static let textGrey: (UInt32, UInt32, UInt32) = (0x181818, 0x303030, 0xa8a8a8)
+    static let textWhite: (UInt32, UInt32, UInt32) = (0x0c1016, 0x889098, 0xf8f8f8)
+    static let textGrey: (UInt32, UInt32, UInt32) = (0x0c1016, 0x384048, 0x9ca4ac)
     static let textRed: (UInt32, UInt32, UInt32) = (0x380000, 0x902020, 0xf86060)
-    static let textGold: (UInt32, UInt32, UInt32) = (0x302008, 0x907030, 0xf8d860)
+    static let textGold: (UInt32, UInt32, UInt32) = (0x281804, 0x907030, 0xf8d860)
 }
 
 /// The game's own 8x8 menu font, read from the ROM at runtime (falls back to a 5x7 face
@@ -411,8 +411,8 @@ struct CTPixelCanvas {
         outer: UInt32 = CTTheme.hexBarBg,
         doubleEdge: Bool = true
     ) {
-        let lit = bg == CTTheme.hexPanelHi || bg == CTTheme.hexPanel
-        gameWindow(x, y, w, h, lit: lit, pressed: bg == CTTheme.hexPanelHi, accent: border == CTTheme.hexAccent)
+        let lit = bg == CTTheme.hexPanelHi
+        gameWindow(x, y, w, h, lit: lit, pressed: lit, accent: border == CTTheme.hexAccent)
     }
 
     /// The game's grey menu window: silver bevel frame around a stone-textured fill.

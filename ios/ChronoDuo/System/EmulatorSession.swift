@@ -124,6 +124,15 @@ final class EmulatorSession {
         gamepad.onCompanion = { [weak self] action in self?.handleCompanion(action) }
 
         ensureDirectories()
+        #if DEBUG
+        if let tabArg = UserDefaults.standard.string(forKey: "ChronoDuoTab")?.lowercased() {
+            switch tabArg {
+            case "items": companionTab = .items
+            case "journey": companionTab = .journey
+            default: companionTab = .party
+            }
+        }
+        #endif
         attemptAutoStart()
     }
 

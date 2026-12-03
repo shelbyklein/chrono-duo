@@ -1,11 +1,11 @@
 import SwiftUI
 import UIKit
 
-/// The tan stone backdrop the game's menu windows sit on.
+/// Dark stone backdrop matching the companion windows.
 struct EBCheckerBackground: View {
     var body: some View {
-        CTPixelSurface(pixelSize: 2.0, fontRevision: 0) { c in
-            c.stone(0, 0, c.width, c.height, palette: CTTheme.stoneTan)
+        CTPixelSurface(pixelSize: 1.5, fontRevision: 0) { c in
+            c.stone(0, 0, c.width, c.height, palette: CTTheme.stoneBackdrop)
             c.fill(0, 0, c.width, 1, color: CTTheme.frameDark)
         }
     }
@@ -29,7 +29,7 @@ struct TouchControlDeck: View {
     let onOpenMenu: () -> Void
 
     var body: some View {
-        let pillPx: CGFloat = compact ? 1.50 : 1.75
+        let pillPx: CGFloat = compact ? 1.25 : 1.333
         VStack(spacing: compact ? 5 : 7) {
             // Pixel-art Chrono utility window buttons along the top of the deck
             HStack(spacing: compact ? 5 : 7) {
@@ -445,8 +445,8 @@ struct DeckMomentaryButton: UIViewRepresentable {
         override func draw(_ rect: CGRect) {
             guard let ctx = UIGraphicsGetCurrentContext(), rect.width > 4, rect.height > 4 else { return }
 
-            // Match the exact pixel grid and crisp single-stroke 2x ROM font of Bash / Goods / PSI / Defend
-            let pixelSize: CGFloat = 1.25
+            // Crisp, consistent single-scale ROM font across both Back and Talk / OK pads.
+            let pixelSize: CGFloat = isCompact ? 1.333 : 1.5
             let pw = max(12, Int((rect.width / pixelSize).rounded()))
             let ph = max(12, Int((rect.height / pixelSize).rounded()))
 
@@ -463,8 +463,7 @@ struct DeckMomentaryButton: UIViewRepresentable {
             c.panel(0, 0, pw, ph, bg: fillHex, border: borderHex, doubleEdge: false)
 
             let font = CTPixelFont.shared
-            let canDouble = ph >= 32 && (font.measure(title, scale: 2) + 12) <= pw
-            let titleScale = canDouble ? 2 : 1
+            let titleScale = 1
             let titleW = font.measure(title, scale: titleScale)
             let titleH = font.lineHeight * titleScale
 

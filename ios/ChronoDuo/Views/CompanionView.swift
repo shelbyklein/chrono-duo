@@ -57,12 +57,15 @@ struct CompanionView: View {
         }
     }
 
-    /// Whole device pixels per game pixel: about 340 game pixels across, at least 120 tall.
+    /// Whole device pixels per game pixel: crisp ~10.7 pt glyphs on Duo (4 dev px @3x),
+    /// stepping down to 1.0 pt only on tight panes so text stays compact and legible.
     private func pixelSize(for size: CGSize) -> CGFloat {
         let scale = UIScreen.main.scale
-        var dev = (size.width * scale / 340).rounded()
-        dev = min(dev, floor(size.height * scale / 120))
-        return max(ceil(scale * 1.5), dev) / scale
+        let preferred = max(2, floor(scale * 1.35))
+        let maxByWidth = floor(size.width * scale / 280)
+        let maxByHeight = floor(size.height * scale / 140)
+        let dev = max(scale, min(preferred, min(maxByWidth, maxByHeight)))
+        return dev / scale
     }
 
     private func clampScroll(_ v: Int, _ maxScroll: Int) -> Int { max(0, min(maxScroll, v)) }
@@ -190,7 +193,7 @@ private struct CompanionRenderer {
 
     private var hits: [HitRegion] = []
     private let font = CTPixelFont.shared
-    private let line = 8
+    private let line = 10
 
     init(width: Int, height: Int, game: CTGameSnapshot?, tab: CompanionTab, selectedMember: Int,
          itemKind: ItemKind, revealEnemyHP: Bool, era: String, scroll: Int, atb: AtbTracker) {
@@ -211,7 +214,7 @@ private struct CompanionRenderer {
 
     mutating func render() -> RenderedFrame {
         var c = CTPixelCanvas(width: width, height: height)
-        c.stone(0, 0, width, height, palette: CTTheme.stoneTan)
+        c.stone(0, 0, width, height, palette: CTTheme.stoneBackdrop)
 
         guard let g = game, g.inGame else {
             drawTitle(&c)
@@ -219,10 +222,10 @@ private struct CompanionRenderer {
         }
 
         // Fixed header: where, when, gold; then the tabs.
-        let headerH = inset + line * 2 + 5
+        let headerH = inset + line * 2 + 3
         drawHeader(&c, g, h: headerH)
         let tabsY = headerH
-        let tabsH = inset + line + 4
+        let tabsH = inset + 8 + 5
         drawTabs(&c, y: tabsY, h: tabsH)
         let top = tabsY + tabsH
 
@@ -304,7 +307,7 @@ private struct CompanionRenderer {
             let on = t == tab
             c.gameWindow(x, y, tw, h, lit: on)
             let label = t.title.uppercased()
-            text(&c, label, x + (tw - font.measure(label)) / 2, y + inset - 1, on ? CTTheme.textWhite : CTTheme.textGrey)
+            text(&c, label, x + (tw - font.measure(label)) / 2, y + (h - 8) / 2, on ? CTTheme.textWhite : CTTheme.textGrey)
             hits.append(HitRegion(x: x, y: y, w: tw, h: h, action: .tab(t)))
         }
     }
@@ -330,13 +333,6 @@ private struct CompanionRenderer {
 
     // MARK: Party (field)
 
-    private func memberWindowLines(_ m: CTMemberInfo) -> [String] {
-        [pad(m.name, 6) + "LV" + num(m.level, 2),
-         "HP " + num(m.hp, 4) + "/" + num(m.maxHp, 4),
-         "MP " + num(m.mp, 4) + "/" + num(m.maxMp, 4),
-         CTPixelFont.icon(0x20) + num(m.attack, 3) + " " + CTPixelFont.icon(0x2E) + num(m.defense, 3)]
-    }
-
     private func hpPalette(_ m: CTMemberInfo) -> (UInt32, UInt32, UInt32) {
         if m.maxHp > 0 && m.hp == 0 { return CTTheme.textRed }
         if m.maxHp > 0 && m.hp * 4 <= m.maxHp { return CTTheme.textGold }
@@ -347,22 +343,29 @@ private struct CompanionRenderer {
         let everyone = g.party + g.reserve
         let selected = everyone.first(where: { $0.characterId == selectedMember }) ?? g.party.first
         let twoColumns = width >= 270
-        let leftW = twoColumns ? min(width / 2, 12 * 8 + inset * 2 + 4) : width
-        let memberH = inset + line * 4 + 5
+        let leftW = twoColumns ? min(width / 2, max(12 * 8 + inset * 2 + 4, width * 36 / 100)) : width
+        let memberH = inset + line * 4 + 3
         var y = 0
         for m in g.party {
             let on = m.characterId == selected?.characterId
             c.gameWindow(0, y, leftW, memberH, lit: on)
-            for (i, l) in memberWindowLines(m).enumerated() {
-                text(&c, l, inset, y + inset - 1 + i * line, i == 1 ? hpPalette(m) : CTTheme.textWhite)
-            }
+            let right = leftW - inset
+            let y0 = y + inset - 1
+            text(&c, fit(m.name, 7), inset, y0, on ? CTTheme.textGold : CTTheme.textWhite)
+            textRight(&c, "LV" + num(m.level, 2), right: right, y0)
+            text(&c, "HP", inset, y0 + line, CTTheme.textGrey)
+            textRight(&c, "\(m.hp)/\(m.maxHp)", right: right, y0 + line, hpPalette(m))
+            text(&c, "MP", inset, y0 + line * 2, CTTheme.textGrey)
+            textRight(&c, "\(m.mp)/\(m.maxMp)", right: right, y0 + line * 2)
+            text(&c, CTPixelFont.icon(0x20) + " \(m.attack)", inset, y0 + line * 3)
+            textRight(&c, CTPixelFont.icon(0x2E) + " \(m.defense)", right: right, y0 + line * 3)
             hits.append(HitRegion(x: 0, y: y, w: leftW, h: memberH, action: .member(m.characterId)))
             y += memberH
         }
         var bottom = y
         if let sel = selected {
             if twoColumns {
-                let h = drawStatus(&c, sel, x: leftW, y: 0, w: width - leftW)
+                let h = drawStatus(&c, sel, x: leftW, y: 0, w: width - leftW, minHeight: y)
                 bottom = max(bottom, h)
             } else {
                 bottom += drawStatus(&c, sel, x: 0, y: bottom, w: width)
@@ -375,24 +378,68 @@ private struct CompanionRenderer {
     }
 
     /// The status page, laid out like the game's: equipment with icons, stats, EXP.
-    private func drawStatus(_ c: inout CTPixelCanvas, _ m: CTMemberInfo, x: Int, y: Int, w: Int) -> Int {
+    private func drawStatus(_ c: inout CTPixelCanvas, _ m: CTMemberInfo, x: Int, y: Int, w: Int, minHeight: Int = 0) -> Int {
         let cols = chars(forWidth: w)
         func pair(_ a: String, _ av: Int, _ b: String, _ bv: Int) -> String {
             pad(a, 5) + num(av, 3) + " " + pad(b, 6) + num(bv, 3)
         }
+        let equip = [
+            (m.weaponIcon, m.weapon),
+            (m.helmetIcon, m.helmet),
+            (m.armorIcon, m.armor),
+            (m.accessoryIcon, m.accessory),
+        ]
+        let stats = [
+            pair("PWR.", m.power, "ATK.", m.attack),
+            pair("SPD.", m.speed, "DEF.", m.defense),
+            pair("HIT", m.hit, "EV.", m.evade),
+            pair("MAG.", m.magic, "STAM.", m.stamina),
+            pad("MDEF", 5) + num(m.magicDefense, 3),
+        ]
+
+        // Wide layout (Duo portrait): equipment + EXP on the left, stats on the right.
+        if cols >= 34 {
+            let naturalH = inset * 2 + line * 8 - 2
+            let h = max(minHeight, naturalH)
+            c.gameWindow(x, y, w, h, lit: false)
+            let y0 = y + inset - 1
+            let right = x + w - inset
+            let level = "LEVEL" + num(m.level, 3)
+            text(&c, fit(m.name, max(0, cols - level.count - 1)), x + inset, y0, CTTheme.textGold)
+            textRight(&c, level, right: right, y0)
+            text(&c, "HP \(m.hp)/\(m.maxHp)", x + inset, y0 + line, hpPalette(m))
+            textRight(&c, "MP \(m.mp)/\(m.maxMp)", right: right, y0 + line)
+
+            let extraRows = max(0, (h - naturalH) / line)
+            let bodyStart = 2 + (extraRows >= 1 ? 1 : 0)
+            let expStart = bodyStart + 4 + (extraRows >= 2 ? 1 : 0)
+
+            let statCols = 18
+            let equipCols = max(10, cols - statCols - 2)
+            let statX = right - statCols * 8
+            for (i, (icon, name)) in equip.enumerated() {
+                let s = CTPixelFont.icon(icon) + (name.isEmpty ? "-" : name)
+                text(&c, fit(s, equipCols), x + inset, y0 + line * (bodyStart + i))
+            }
+            for (i, s) in stats.enumerated() {
+                text(&c, s, statX, y0 + line * (bodyStart + i))
+            }
+            text(&c, "EXP", x + inset, y0 + line * expStart, CTTheme.textGrey)
+            text(&c, "\(m.exp)", x + inset + 5 * 8, y0 + line * expStart)
+            text(&c, "NEXT", x + inset, y0 + line * (expStart + 1), CTTheme.textGrey)
+            text(&c, "\(m.expNext)", x + inset + 5 * 8, y0 + line * (expStart + 1))
+            return h
+        }
+
         var lines: [String] = [""]   // name / level drawn separately
-        lines.append("HP" + num(m.hp, 4) + "/" + num(m.maxHp, 4) + " MP" + num(m.mp, 3) + "/" + num(m.maxMp, 3))
-        for (icon, name) in [(m.weaponIcon, m.weapon), (m.helmetIcon, m.helmet), (m.armorIcon, m.armor), (m.accessoryIcon, m.accessory)] {
+        lines.append("HP \(m.hp)/\(m.maxHp) MP \(m.mp)/\(m.maxMp)")
+        for (icon, name) in equip {
             lines.append(CTPixelFont.icon(icon) + (name.isEmpty ? "-" : name))
         }
-        lines.append(pair("PWR.", m.power, "ATK.", m.attack))
-        lines.append(pair("SPD.", m.speed, "DEF.", m.defense))
-        lines.append(pair("HIT", m.hit, "EV.", m.evade))
-        lines.append(pair("MAG.", m.magic, "STAM.", m.stamina))
-        lines.append(pad("M DEF.", 6) + num(m.magicDefense, 3))
+        lines.append(contentsOf: stats)
         lines.append(pad("EXP", 6) + num(m.exp, 9))
         lines.append(pad("NEXT", 6) + num(m.expNext, 9))
-        let h = inset * 2 + line * lines.count - 1
+        let h = max(minHeight, inset * 2 + line * lines.count - 2)
         c.gameWindow(x, y, w, h, lit: false)
         let level = "LEVEL" + num(m.level, 3)
         textRight(&c, level, right: x + w - inset, y + inset - 1)
@@ -425,19 +472,25 @@ private struct CompanionRenderer {
 
     private func drawBattle(_ c: inout CTPixelCanvas, _ g: CTGameSnapshot, hits: inout [HitRegion]) -> Int {
         let twoColumns = width >= 270
-        let leftW = twoColumns ? min(width / 2 + 16, 14 * 8 + inset * 2 + 4) : width
-        let memberH = inset + line * 4 + 5
+        let leftW = twoColumns ? min(width / 2, max(14 * 8 + inset * 2 + 4, width * 38 / 100)) : width
+        let memberH = inset + line * 4 + 3
         var y = 0
         for m in g.party {
             let ko = m.maxHp > 0 && m.hp == 0
             let frac = atb.fraction(id: m.characterId, value: ko ? -1 : m.atb)
             let ready = !ko && m.atb == 0
+            let right = leftW - inset
+            let y0 = y + inset - 1
             c.gameWindow(0, y, leftW, memberH, lit: ready)
-            text(&c, pad(m.name, 6) + (ko ? "  KO" : ready ? "READY" : ""), inset, y + inset - 1,
-                 ko ? CTTheme.textRed : ready ? CTTheme.textGold : CTTheme.textWhite)
-            text(&c, "HP " + num(m.hp, 4) + "/" + num(m.maxHp, 4), inset, y + inset - 1 + line, hpPalette(m))
-            text(&c, "MP " + num(m.mp, 4) + "/" + num(m.maxMp, 4), inset, y + inset - 1 + line * 2)
-            gauge(&c, x: inset, y: y + inset + line * 3, w: leftW - inset * 2, frac: ko ? 0 : frac, ready: ready)
+            text(&c, fit(m.name, 7), inset, y0, ko ? CTTheme.textRed : ready ? CTTheme.textGold : CTTheme.textWhite)
+            if ko || ready {
+                textRight(&c, ko ? "KO" : "READY", right: right, y0, ko ? CTTheme.textRed : CTTheme.textGold)
+            }
+            text(&c, "HP", inset, y0 + line, CTTheme.textGrey)
+            textRight(&c, "\(m.hp)/\(m.maxHp)", right: right, y0 + line, hpPalette(m))
+            text(&c, "MP", inset, y0 + line * 2, CTTheme.textGrey)
+            textRight(&c, "\(m.mp)/\(m.maxMp)", right: right, y0 + line * 2)
+            gauge(&c, x: inset, y: y0 + line * 3 + 1, w: leftW - inset * 2, frac: ko ? 0 : frac, ready: ready)
             y += memberH
         }
         let enemies = g.enemies
@@ -445,7 +498,7 @@ private struct CompanionRenderer {
         let ey = twoColumns ? 0 : y
         let ew = twoColumns ? width - leftW : width
         let rows = max(1, enemies.count)
-        let eh = inset * 2 + line * (rows + 1) - 1
+        let eh = max(twoColumns ? y : 0, inset * 2 + line * (rows + 1) - 2)
         c.gameWindow(ex, ey, ew, eh, lit: false)
         let left = enemies.filter { $0.hp > 0 }.count
         text(&c, "ENEMIES", ex + inset, ey + inset - 1, CTTheme.textGrey)
@@ -485,7 +538,7 @@ private struct CompanionRenderer {
 
     private func drawItems(_ c: inout CTPixelCanvas, _ g: CTGameSnapshot, hits: inout [HitRegion]) -> Int {
         let kinds = ItemKind.allCases
-        let tabH = inset + line + 4
+        let tabH = inset + 8 + 5
         let w = width / kinds.count
         for (i, k) in kinds.enumerated() {
             let x = i * w
@@ -493,7 +546,7 @@ private struct CompanionRenderer {
             let on = k == itemKind
             c.gameWindow(x, 0, tw, tabH, lit: on)
             let label = fit(k.rawValue, chars(forWidth: tw))
-            text(&c, label, x + (tw - font.measure(label)) / 2, inset - 1, on ? CTTheme.textWhite : CTTheme.textGrey)
+            text(&c, label, x + (tw - font.measure(label)) / 2, (tabH - 8) / 2, on ? CTTheme.textWhite : CTTheme.textGrey)
             hits.append(HitRegion(x: x, y: 0, w: tw, h: tabH, action: .itemKind(k)))
         }
         let list = g.items.filter { ItemKind.of($0.itemId) == itemKind }
@@ -505,13 +558,15 @@ private struct CompanionRenderer {
         if list.isEmpty {
             text(&c, "None", inset, tabH + inset - 1, CTTheme.textGrey)
         }
-        let nameChars = max(4, colW / 8 - 4)
+        let nameChars = max(4, (colW - 16) / 8 - 3)
         for (i, it) in list.enumerated() {
-            let x = inset + (i % cols) * colW
+            let col = i % cols
+            let x = inset + col * colW
             let y = tabH + inset - 1 + (i / cols) * line
             text(&c, CTPixelFont.icon(it.icon) + fit(it.name, nameChars - (it.icon > 0 ? 1 : 0)), x, y)
             if itemKind != .key {
-                textRight(&c, ":" + num(it.count, 2), right: x + colW - 8, y)
+                let countRight = col == cols - 1 ? width - inset : x + colW - 14
+                textRight(&c, ":" + num(it.count, 2), right: countRight, y)
             }
         }
         return tabH + h
@@ -521,25 +576,40 @@ private struct CompanionRenderer {
 
     private func drawJourney(_ c: inout CTPixelCanvas, _ g: CTGameSnapshot) -> Int {
         let cols = chars(forWidth: width)
-        var lines: [(String, (UInt32, UInt32, UInt32))] = []
-        lines.append((era.isEmpty ? "Somewhere in time" : era, CTTheme.textGold))
-        for l in wrap(g.locationName.isEmpty ? "-" : g.locationName, cols) { lines.append((l, CTTheme.textWhite)) }
-        lines.append(("", CTTheme.textWhite))
-        lines.append((pad("TIME", cols - 5) + timeString(g.playSeconds), CTTheme.textWhite))
-        lines.append((pad("GOLD", cols - 9) + num(g.gold, 8) + "G", CTTheme.textWhite))
-        lines.append((pad("ITEMS", cols - 3) + num(g.items.count, 3), CTTheme.textWhite))
-        let h1 = inset * 2 + line * lines.count - 1
+        let right = width - inset
+        let locLines = wrap(g.locationName.isEmpty ? "-" : g.locationName, cols)
+        let topRows = 1 + locLines.count + 1 + 3
+        let h1 = inset * 2 + line * topRows - 2
         c.gameWindow(0, 0, width, h1, lit: false)
-        for (i, l) in lines.enumerated() {
-            text(&c, fit(l.0, cols), inset, inset - 1 + i * line, l.1)
+        var row = 0
+        text(&c, fit(era.isEmpty ? "Somewhere in time" : era, cols), inset, inset - 1 + row * line, CTTheme.textGold)
+        row += 1
+        for l in locLines {
+            text(&c, l, inset, inset - 1 + row * line)
+            row += 1
         }
+        row += 1 // blank separator
+        text(&c, "TIME", inset, inset - 1 + row * line, CTTheme.textGrey)
+        textRight(&c, timeString(g.playSeconds), right: right, inset - 1 + row * line)
+        row += 1
+        text(&c, "GOLD", inset, inset - 1 + row * line, CTTheme.textGrey)
+        textRight(&c, "\(g.gold)G", right: right, inset - 1 + row * line)
+        row += 1
+        text(&c, "ITEMS", inset, inset - 1 + row * line, CTTheme.textGrey)
+        textRight(&c, "\(g.items.count)", right: right, inset - 1 + row * line)
+
         let everyone = g.party + g.reserve
-        let h2 = inset * 2 + line * (everyone.count + 1) - 1
+        let h2 = inset * 2 + line * (everyone.count + 1) - 2
         c.gameWindow(0, h1, width, h2, lit: false)
         text(&c, "COMPANIONS", inset, h1 + inset - 1, CTTheme.textGrey)
         for (i, m) in everyone.enumerated() {
-            let s = pad(m.name, 6) + "LV" + num(m.level, 2) + "  PWR" + num(m.power, 3) + " MAG" + num(m.magic, 3) + " SPD" + num(m.speed, 3)
-            text(&c, fit(s, cols), inset, h1 + inset - 1 + line * (i + 1))
+            let ly = h1 + inset - 1 + line * (i + 1)
+            let leftStr = pad(m.name, 6) + "LV" + num(m.level, 2)
+            let statsStr = cols >= 50
+                ? "PWR " + num(m.power, 2) + "  MAG " + num(m.magic, 2) + "  SPD " + num(m.speed, 2) + "  ATK " + num(m.attack, 3) + "  DEF " + num(m.defense, 3)
+                : "PWR " + num(m.power, 2) + "  MAG " + num(m.magic, 2) + "  SPD " + num(m.speed, 2)
+            text(&c, leftStr, inset, ly)
+            textRight(&c, fit(statsStr, max(0, cols - leftStr.count - 1)), right: right, ly)
         }
         return h1 + h2
     }
@@ -575,7 +645,7 @@ private struct CompanionRenderer {
         let h = inset * 2 + line * lines.count - 1
         let x = (width - w) / 2
         let y = max(0, (height - h) / 2)
-        c.gameWindow(x, y, w, h, lit: true)
+        c.gameWindow(x, y, w, h, lit: false)
         for (i, l) in lines.enumerated() {
             let s = fit(l.0, chars(forWidth: w))
             text(&c, s, x + (w - font.measure(s)) / 2, y + inset - 1 + i * line, l.1)
