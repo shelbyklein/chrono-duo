@@ -102,6 +102,9 @@ struct CompanionView: View {
         case .setWidescreen(let on):
             session.widescreen = on
             session.haptics.play(.tick)
+        case .setCoverPortrait43(let on):
+            session.coverPortrait43 = on
+            session.haptics.play(.tick)
         case .setHideBattleHud(let hide):
             session.hideBattleHud = hide
             session.haptics.play(.tick)
@@ -132,6 +135,7 @@ struct CompanionView: View {
                                   itemKind: itemKind, techKind: techKind,
                                   revealEnemyHP: session.revealEnemyHP,
                                   widescreen: session.widescreen,
+                                  coverPortrait43: session.coverPortrait43,
                                   hideBattleHud: session.hideBattleHud,
                                   crtFilter: session.crtFilter,
                                   autoRun: session.autoRun,
@@ -162,6 +166,7 @@ enum HitAction {
     case setFastForwardSpeed(Int)
     case setRevealEnemyHP(Bool)
     case setWidescreen(Bool)
+    case setCoverPortrait43(Bool)
     case setHideBattleHud(Bool)
     case setCRTFilter(CRTFilter)
     case setAutoRun(Bool)
@@ -256,6 +261,7 @@ private struct CompanionRenderer {
     let techKind: TechKind
     let revealEnemyHP: Bool
     let widescreen: Bool
+    let coverPortrait43: Bool
     let hideBattleHud: Bool
     let crtFilter: CRTFilter
     let autoRun: Bool
@@ -272,7 +278,7 @@ private struct CompanionRenderer {
     private let line = 10
 
     init(width: Int, height: Int, game: CTGameSnapshot?, tab: CompanionTab, selectedMember: Int,
-         itemKind: ItemKind, techKind: TechKind, revealEnemyHP: Bool, widescreen: Bool, hideBattleHud: Bool, crtFilter: CRTFilter, autoRun: Bool,
+         itemKind: ItemKind, techKind: TechKind, revealEnemyHP: Bool, widescreen: Bool, coverPortrait43: Bool, hideBattleHud: Bool, crtFilter: CRTFilter, autoRun: Bool,
          controlMode: ControlMode, fastForwardSpeed: Int, swapScreens: Bool, stateSlotsUsed: [Bool],
          era: String, scroll: Int, atb: AtbTracker) {
         self.width = width
@@ -284,6 +290,7 @@ private struct CompanionRenderer {
         self.techKind = techKind
         self.revealEnemyHP = revealEnemyHP
         self.widescreen = widescreen
+        self.coverPortrait43 = coverPortrait43
         self.hideBattleHud = hideBattleHud
         self.crtFilter = crtFilter
         self.autoRun = autoRun
@@ -901,6 +908,10 @@ private struct CompanionRenderer {
         optionRow("WIDESCRN", choices: [
             ("ON", widescreen, .setWidescreen(true)),
             ("OFF", !widescreen, .setWidescreen(false)),
+        ])
+        optionRow("CVR 4:3", choices: [
+            ("ON", coverPortrait43, .setCoverPortrait43(true)),
+            ("OFF", !coverPortrait43, .setCoverPortrait43(false)),
         ])
         optionRow("BTL HUD", choices: [
             ("HIDE", hideBattleHud, .setHideBattleHud(true)),

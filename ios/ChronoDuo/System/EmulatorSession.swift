@@ -116,6 +116,17 @@ final class EmulatorSession {
         }
     }
 
+    var coverPortrait43: Bool {
+        didSet {
+            UserDefaults.standard.set(coverPortrait43, forKey: "ChronoCover43")
+            updateTopExtraColumns()
+        }
+    }
+
+    var isCompactPortrait = false
+
+    var useCoverPortrait43: Bool { isCompactPortrait && coverPortrait43 }
+
     var hideBattleHud: Bool {
         didSet {
             UserDefaults.standard.set(hideBattleHud, forKey: "ChronoHideBattleHud")
@@ -276,6 +287,7 @@ final class EmulatorSession {
         swapScreens = d.bool(forKey: "ChronoSwapScreens")
         fastForwardSpeed = d.object(forKey: "ChronoFFSpeed") as? Int ?? 3
         widescreen = d.object(forKey: "ChronoWidescreen") as? Bool ?? true
+        coverPortrait43 = d.object(forKey: "ChronoCover43") as? Bool ?? true
         hideBattleHud = d.object(forKey: "ChronoHideBattleHud") as? Bool ?? true
         let initialCRT: CRTFilter
         if let raw = d.string(forKey: "ChronoCRTFilter"), let saved = CRTFilter(rawValue: raw) {
@@ -320,7 +332,10 @@ final class EmulatorSession {
         bridge.stop()
     }
 
-    var topAspectRatio: CGFloat { CGFloat(max(1, topWidth)) / CGFloat(max(1, topHeight)) }
+    var topAspectRatio: CGFloat {
+        if useCoverPortrait43 { return 4.0 / 3.0 }
+        return CGFloat(max(1, topWidth)) / CGFloat(max(1, topHeight))
+    }
 
     func ensureDirectories() {
         try? FileManager.default.createDirectory(at: savesDir, withIntermediateDirectories: true)
@@ -505,6 +520,12 @@ final class EmulatorSession {
         stateSlotsUsed = (0..<3).map { bridge.hasStateSlot($0) }
     }
 
+    func noteCompactPortrait(_ compact: Bool) {
+        guard compact != isCompactPortrait else { return }
+        isCompactPortrait = compact
+        updateTopExtraColumns()
+    }
+
     func noteTopContainerSize(_ size: CGSize) {
         guard size.width > 10, size.height > 10 else { return }
         if abs(size.width - lastTopContainerSize.width) > 1 || abs(size.height - lastTopContainerSize.height) > 1 {
@@ -515,7 +536,7 @@ final class EmulatorSession {
 
     private func updateTopExtraColumns() {
         let extra: Int
-        if !widescreen || lastTopContainerSize.width <= 10 || lastTopContainerSize.height <= 10 {
+        if !widescreen || useCoverPortrait43 || lastTopContainerSize.width <= 10 || lastTopContainerSize.height <= 10 {
             extra = 0
         } else {
             let aspect = lastTopContainerSize.width / lastTopContainerSize.height

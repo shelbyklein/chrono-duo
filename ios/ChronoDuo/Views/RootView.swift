@@ -26,6 +26,7 @@ struct RootView: View {
             let isCover = forcedCover || DuoDevice.isCover(size)
             let isLandscape = size.width > size.height
             let isUnfoldedInner = !isCover && min(size.width, size.height) >= DuoDevice.coverLimit
+            let isCompactPortrait = !isUnfoldedInner && !isLandscape
 
             ZStack {
                 Color.black.ignoresSafeArea()
@@ -78,6 +79,9 @@ struct RootView: View {
             .frame(width: geo.size.width, height: geo.size.height)
             .onChange(of: geo.size, initial: true) { _, newSize in
                 DuoDevice.recordScreenSize(newSize)
+            }
+            .onChange(of: isCompactPortrait, initial: true) { _, compact in
+                session.noteCompactPortrait(compact)
             }
         }
         .ignoresSafeArea()
@@ -442,24 +446,38 @@ struct RootView: View {
 
     @ViewBuilder
     private func compactPortraitLayout(size: CGSize, topInset: CGFloat) -> some View {
-        let naturalTopH = min(size.height * 0.38, size.width / session.topAspectRatio)
+        let usableH = max(320, size.height - topInset)
+        let minLowerH: CGFloat = showBottomTouchDeck
+            ? (session.controlMode == .hybrid ? 250 : 216)
+            : 170
+        let maxTopH = max(200, usableH - minLowerH)
+        let naturalTopH: CGFloat = {
+            if session.useCoverPortrait43 {
+                return min(maxTopH, round(size.width * 3.0 / 4.0))
+            } else if session.widescreen {
+                return min(maxTopH, round(usableH * 0.48))
+            } else {
+                return min(maxTopH, round(size.width * 224.0 / 256.0))
+            }
+        }()
         let topRegionH = naturalTopH + topInset
 
         if showBottomTouchDeck {
             let remainingH = max(200, size.height - topRegionH)
-            let deckH = round(remainingH / 3.0)
-            let compH = max(120, remainingH - deckH)
+            let isHybrid = session.controlMode == .hybrid
 
             VStack(spacing: 0) {
                 if session.swapScreens {
+                    let deckH = round(min(isHybrid ? 168 : 130, max(isHybrid ? 136 : 104, remainingH * (isHybrid ? 0.50 : 0.38))))
+                    let compH = max(92, remainingH - deckH)
                     ZStack {
-                        Color(red: 0.05, green: 0.05, blue: 0.08)
+                        CTTheme.bg
                         bottomScreenView
                             .frame(maxWidth: .infinity, maxHeight: .infinity)
                     }
                     .padding(.top, topInset)
                     .frame(width: size.width, height: compH + topInset)
-                    .background(Color(red: 0.05, green: 0.05, blue: 0.08))
+                    .background(CTTheme.bg)
 
                     topScreenContainer
                         .frame(width: size.width, height: naturalTopH)
@@ -468,21 +486,20 @@ struct RootView: View {
                     deckView(compact: true)
                         .frame(width: size.width, height: deckH)
                 } else {
-                    let barH: CGFloat = 36
-                    let isHybrid = session.controlMode == .hybrid
-                    let padH = max(isHybrid ? 132 : 96, round(remainingH * (isHybrid ? 0.33 : 0.25)))
-                    let midCompH = max(120, remainingH - barH - padH)
+                    let barH: CGFloat = 34
+                    let padH = round(min(isHybrid ? 136 : 96, max(isHybrid ? 108 : 82, remainingH * (isHybrid ? 0.41 : 0.30))))
+                    let midCompH = max(92, remainingH - barH - padH)
 
                     topScreenContainer
                         .padding(.top, topInset)
                         .frame(width: size.width, height: topRegionH)
                         .background(Color.black)
 
-                    deckUtilityBar(compact: true, topPad: 4, bottomPad: 4)
+                    deckUtilityBar(compact: true, topPad: 3, bottomPad: 3)
                         .frame(width: size.width, height: barH)
 
                     ZStack {
-                        Color(red: 0.05, green: 0.05, blue: 0.08)
+                        CTTheme.bg
                         bottomScreenView
                             .frame(maxWidth: .infinity, maxHeight: .infinity)
                     }
@@ -844,6 +861,8 @@ struct RootView: View {
                     .pickerStyle(.segmented)
 
                     Toggle("Widescreen", isOn: $session.widescreen)
+
+                    Toggle("Closed Portrait 4:3", isOn: $session.coverPortrait43)
 
                     Toggle("Hide Battle HUD", isOn: $session.hideBattleHud)
 
