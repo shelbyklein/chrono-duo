@@ -173,14 +173,14 @@ struct TouchControlDeck: View {
                 .padding(.top, compact ? 6 : 8)
             }
 
-            // Main thumb row — open containerless floating analog zone on the left + Back & Talk / OK pads on the right
+            // Main thumb row — open containerless floating analog zone on the left + Back & Talk / OK pads filling the right
             GeometryReader { geo in
                 let gap: CGFloat = compact ? 6 : 8
+                let tPad: CGFloat = showUtilityBar ? 0 : (compact ? 6 : 8)
                 if showStick {
                     let stickColW = max(136, geo.size.width * (compact ? 0.41 : 0.40))
-                    let actionPadH = min(geo.size.height - bPad, compact ? 86 : 112)
-                    HStack(alignment: .bottom, spacing: gap) {
-                        TouchAnalogStickView(isAutoRun: isAutoRun) { btn, down in
+                    HStack(alignment: .center, spacing: gap) {
+                        TouchAnalogStickView(isAutoRun: isAutoRun, restTopInset: tPad, restBottomInset: bPad) { btn, down in
                             onHoldButton(btn, down)
                         }
                         .frame(width: stickColW, height: geo.size.height)
@@ -193,8 +193,8 @@ struct TouchControlDeck: View {
                                 onHoldButton(.A, down)
                             }
                         }
-                        .frame(maxWidth: .infinity)
-                        .frame(height: max(56, actionPadH))
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                        .padding(.top, tPad)
                         .padding(.trailing, hPad)
                         .padding(.bottom, bPad)
                     }
@@ -208,7 +208,7 @@ struct TouchControlDeck: View {
                         }
                     }
                     .padding(.horizontal, hPad)
-                    .padding(.top, showUtilityBar ? 0 : (compact ? 6 : 8))
+                    .padding(.top, tPad)
                     .padding(.bottom, bPad)
                     .frame(width: geo.size.width, height: geo.size.height)
                 }
@@ -223,25 +223,38 @@ struct TouchControlDeck: View {
 /// Anywhere the touch begins inside the bottom-left zone becomes (0, 0) for the X/Y axes.
 struct TouchAnalogStickView: UIViewRepresentable {
     let isAutoRun: Bool
+    var restTopInset: CGFloat = 0
+    var restBottomInset: CGFloat = 0
     let onChange: (CTButton, Bool) -> Void
 
     func makeUIView(context: Context) -> AnalogStickUIView {
         let v = AnalogStickUIView()
         v.isAutoRun = isAutoRun
+        v.restTopInset = restTopInset
+        v.restBottomInset = restBottomInset
         v.onChange = onChange
         return v
     }
 
     func updateUIView(_ uiView: AnalogStickUIView, context: Context) {
+        var needsRedraw = false
         if uiView.isAutoRun != isAutoRun {
             uiView.isAutoRun = isAutoRun
-            uiView.setNeedsDisplay()
+            needsRedraw = true
         }
+        if uiView.restTopInset != restTopInset || uiView.restBottomInset != restBottomInset {
+            uiView.restTopInset = restTopInset
+            uiView.restBottomInset = restBottomInset
+            needsRedraw = true
+        }
+        if needsRedraw { uiView.setNeedsDisplay() }
         uiView.onChange = onChange
     }
 
     final class AnalogStickUIView: UIView {
         var isAutoRun = false
+        var restTopInset: CGFloat = 0
+        var restBottomInset: CGFloat = 0
         var onChange: ((CTButton, Bool) -> Void)?
 
         private var activeTouch: UITouch?
@@ -290,8 +303,9 @@ struct TouchAnalogStickView: UIViewRepresentable {
 
             var c = CTPixelCanvas(width: pw, height: ph)
 
+            let restY = restTopInset + max(0, rect.height - restTopInset - restBottomInset) * 0.5
             let cx = Int(((engaged ? stickCenter.x : rect.midX) * sx).rounded())
-            let cy = Int(((engaged ? stickCenter.y : rect.midY) * sy).rounded())
+            let cy = Int(((engaged ? stickCenter.y : restY) * sy).rounded())
             let r = max(8, Int((wellRadius * min(sx, sy)).rounded()))
 
             // Pixelated circular recessed well

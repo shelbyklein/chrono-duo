@@ -107,8 +107,11 @@ bool Engine::loadRom(const uint8_t* data, size_t size, const std::string& saveDi
   snes_->ppu->frameStartUser = this;
   snes_->ppu->wideTileHook = &Engine::wideTileCallback;
   snes_->ppu->wideTileUser = this;
+  snes_->ppu->battleBandHook = &Engine::battleBandCallback;
+  snes_->ppu->battleBandUser = this;
   snes_->ppu->noStdOutput = true;
   wideFrame_ = WideFrame();
+  fieldCache_ = FieldMapCache();
   snes_->overclock = false;   // never on: CT's sound driver uploads break and the music goes silent
   saveDir_ = saveDir;
   srmPath_ = saveDir + "/chrono.srm";
@@ -173,25 +176,26 @@ static inline uint16_t vramTileAt(const Ppu* ppu, int layer, int screenX, int sc
   return ppu->vram[adr & 0x7fff];
 }
 
-static inline uint16_t interiorMapTile(const uint8_t* r, int layer, int maskX, int maskY, int tx, int ty) {
+static inline uint16_t interiorMapTileBuf(const uint8_t* map3000, const uint8_t* metaB000,
+                                          int layer, int maskX, int maskY, int tx, int ty) {
   const int mx = (tx >> 1) & maskX;
   const int my = (ty >> 1) & maskY;
   const uint32_t idx = ((uint32_t)my << 8) | (uint32_t)mx;
   int mid = 0;
-  uint32_t metaBase = 0xB000u;
+  uint32_t metaBase = 0u;
   if (layer == 0) {
-    mid = r[0x3000 + idx] | ((r[0x30C0 + idx] & 1) << 8);
+    mid = map3000[idx] | ((map3000[0x00C0 + idx] & 1) << 8);
   } else if (layer == 1) {
-    mid = r[0x3040 + idx] | (((r[0x30C0 + idx] >> 1) & 1) << 8);
+    mid = map3000[0x0040 + idx] | (((map3000[0x00C0 + idx] >> 1) & 1) << 8);
   } else {
-    mid = r[0x3080 + idx];
-    metaBase = 0xC000u;
+    mid = map3000[0x0080 + idx];
+    metaBase = 0x1000u;
   }
   const uint32_t off = metaBase + (uint32_t)mid * 8u + (uint32_t)((ty & 1) * 4) + (uint32_t)((tx & 1) * 2);
-  return r[off] | (r[off + 1] << 8);
+  return metaB000[off] | (metaB000[off + 1] << 8);
 }
 
-static int scoreInteriorOrigin(const Ppu* ppu, const uint8_t* r, int layer,
+static int scoreInteriorOrigin(const Ppu* ppu, const uint8_t* map3000, const uint8_t* metaB000, int layer,
                                int maskX, int maskY, int baseTx, int baseTy) {
   const BgLayer& bl = ppu->bgLayer[layer];
   const int fineX = bl.hScroll & 7;
@@ -207,7 +211,7 @@ static int scoreInteriorOrigin(const Ppu* ppu, const uint8_t* r, int layer,
         mism++;
         continue;
       }
-      if (interiorMapTile(r, layer, maskX, maskY, tx, ty) != vramTileAt(ppu, layer, sx, sy)) {
+      if (interiorMapTileBuf(map3000, metaB000, layer, maskX, maskY, tx, ty) != vramTileAt(ppu, layer, sx, sy)) {
         mism++;
       }
     }
@@ -263,7 +267,7 @@ void Engine::onFrameStart() {
     return;
   }
 
-  const int loc = r[ram::kLocation] | (r[ram::kLocation + 1] << 8);
+  const int loc = (r[ram::kLocation] | (r[ram::kLocation + 1] << 8)) & 0x1ff;
   const bool sameLoc = wideFrame_.active && (loc == wideFrame_.prevLocation);
   const bool isOverworld = loc >= 0x1F0 && loc <= 0x1F7;
   WideFrame next{};
@@ -297,16 +301,27 @@ void Engine::onFrameStart() {
   }
 
   // Interior / Field map (including in-field battles).
+  // Chrono Trigger reuses WRAM $1D00..$1DFF, $3000..$6FFF, and $B000..$CFFF during battles,
+  // so during battles we read from the field map snapshot captured right before combat started.
+  const bool inBattle = (r[ram::kBattleFlag] & 1) != 0;
+  const bool useCache = inBattle && fieldCache_.location == loc &&
+                        fieldCache_.map3000.size() == 0x4000u &&
+                        fieldCache_.metaB000.size() == 0x2000u;
+  const uint8_t* map3000 = useCache ? fieldCache_.map3000.data() : (r + 0x3000);
+  const uint8_t* metaB000 = useCache ? fieldCache_.metaB000.data() : (r + 0xB000);
+  next.useCache = useCache;
+
   // Latch each layer's exact world-tile origin against already-uploaded VRAM at scanline 1
   // so mid-frame CPU writes to DP $1D0A/$1D0E/$1D9D/$1D9E can never cause 8px tears or twitches.
+  int bg0BestMism = 999;
   for (int l = 0; l < 3; l++) {
     const BgLayer& bl = ppu->bgLayer[l];
     if (!bl.tilemapWider) continue;
     if (l == 2 && (bl.tilemapAdr != 0x7000 || bl.tileAdr != 0x5000)) continue;
     if (!ppu->layer[l].mainScreenEnabled && !ppu->layer[l].subScreenEnabled) continue;
 
-    const int maskX = r[0x1D1E + l * 2];
-    const int maskY = r[0x1D1F + l * 2];
+    const int maskX = useCache ? fieldCache_.maskX[l] : r[0x1D1E + l * 2];
+    const int maskY = useCache ? fieldCache_.maskY[l] : r[0x1D1F + l * 2];
     if (maskX == 0 || maskY == 0) continue;
 
     // A 256x256 repeating BG3 overlay (mist/water) fits completely in VRAM and wraps natively.
@@ -337,18 +352,24 @@ void Engine::onFrameStart() {
         prev.maskX == maskX && prev.maskY == maskY) {
       const int dh = ((bl.hScroll - prev.latchedH + 512) & 1023) - 512;
       const int dv = ((bl.vScroll - prev.latchedV + 512) & 1023) - 512;
-      if (dh >= -32 && dh <= 32 && dv >= -32 && dv <= 32) {
+      const int maxDelta = useCache ? 256 : 32;
+      if (dh >= -maxDelta && dh <= maxDelta && dv >= -maxDelta && dv <= maxDelta) {
         predTx = floorDiv8(prev.worldX + dh);
         predTy = floorDiv8(prev.worldY + dv);
         hasPred = true;
       }
+    }
+    if (useCache && !lockedToBg0 && hasPred) {
+      // During battles $1D0A/$1D0E are overwritten with battle data; trust scroll prediction.
+      hintTx = predTx;
+      hintTy = predTy;
     }
 
     int bestTx = hintTx, bestTy = hintTy, bestMism = 999;
 
     // Fast path 1: locked BG2/BG3 inherits BG0's exact already-verified origin when VRAM agrees.
     if (lockedToBg0) {
-      int m = scoreInteriorOrigin(ppu, r, l, maskX, maskY, hintTx, hintTy);
+      int m = scoreInteriorOrigin(ppu, map3000, metaB000, l, maskX, maskY, hintTx, hintTy);
       if (m <= 2) {
         bestTx = hintTx;
         bestTy = hintTy;
@@ -359,7 +380,7 @@ void Engine::onFrameStart() {
     // Fast path 2: continuous scroll prediction matches VRAM with <= 2 mismatches.
     if (bestMism > 2 && hasPred &&
         std::abs(predTx - hintTx) <= 3 && std::abs(predTy - hintTy) <= 3) {
-      int m = scoreInteriorOrigin(ppu, r, l, maskX, maskY, predTx, predTy);
+      int m = scoreInteriorOrigin(ppu, map3000, metaB000, l, maskX, maskY, predTx, predTy);
       if (m <= 2) {
         bestTx = predTx;
         bestTy = predTy;
@@ -376,7 +397,7 @@ void Engine::onFrameStart() {
         for (int dx = -3; dx <= 3; dx++) {
           const int tx = hintTx + dx;
           const int ty = hintTy + dy;
-          const int m = scoreInteriorOrigin(ppu, r, l, maskX, maskY, tx, ty);
+          const int m = scoreInteriorOrigin(ppu, map3000, metaB000, l, maskX, maskY, tx, ty);
           const int dist = std::abs(tx - refTx) + std::abs(ty - refTy);
           if (m < bestMism || (m == bestMism && dist < bestDist)) {
             bestMism = m;
@@ -386,10 +407,28 @@ void Engine::onFrameStart() {
           }
         }
       }
+      // Battle fallback: if camera jumped far at battle entry, scan the cached map once.
+      if (useCache && bestMism > 8) {
+        const int maxBaseTx = std::max(0, (maskX + 1) * 2 - 32);
+        const int maxBaseTy = std::max(0, (maskY + 1) * 2 - 28);
+        for (int ty = 0; ty <= maxBaseTy; ty++) {
+          for (int tx = 0; tx <= maxBaseTx; tx++) {
+            const int m = scoreInteriorOrigin(ppu, map3000, metaB000, l, maskX, maskY, tx, ty);
+            if (m < bestMism) {
+              bestMism = m;
+              bestTx = tx;
+              bestTy = ty;
+              if (bestMism == 0) break;
+            }
+          }
+          if (bestMism == 0) break;
+        }
+      }
     }
 
     // Sanity check: if BG0 doesn't match the WRAM map at all (e.g. fullscreen cutscene/effect),
     // clip the margins cleanly to black instead of drawing stale map tiles.
+    if (l == 0) bg0BestMism = bestMism;
     if (l == 0 && bestMism > 24) {
       wideFrame_.active = false;
       wideFrame_.prevLocation = -1;
@@ -404,7 +443,9 @@ void Engine::onFrameStart() {
     next.layer[l].maskX = maskX;
     next.layer[l].maskY = maskY;
     if (l == 0) {
-      if (sameLoc && prev.mode == WideLayer::Interior && prev.maskX == maskX && prev.maskY == maskY) {
+      if (useCache) {
+        next.layer[0].rightEdgeMx = fieldCache_.rightEdgeMx[0];
+      } else if (sameLoc && prev.mode == WideLayer::Interior && prev.maskX == maskX && prev.maskY == maskY) {
         next.layer[0].rightEdgeMx = prev.rightEdgeMx;
       } else {
         next.layer[0].rightEdgeMx = findInteriorRightEdgeMx(r, maskX, maskY);
@@ -414,6 +455,23 @@ void Engine::onFrameStart() {
     } else {
       next.layer[l].rightEdgeMx = maskX;
     }
+  }
+
+  // Snapshot the live field map into fieldCache_ once BG0 is visibly verified against VRAM
+  // (skipping blank/fade transition frames before $B000 finishes decompressing).
+  if (!inBattle && !ppu->forcedBlank && ppu->brightness > 0 && bg0BestMism <= 2 &&
+      next.layer[0].mode == WideLayer::Interior &&
+      (fieldCache_.location != loc ||
+       fieldCache_.maskX[0] != next.layer[0].maskX ||
+       fieldCache_.maskY[0] != next.layer[0].maskY)) {
+    fieldCache_.location = loc;
+    for (int l = 0; l < 3; l++) {
+      fieldCache_.maskX[l] = next.layer[l].maskX;
+      fieldCache_.maskY[l] = next.layer[l].maskY;
+      fieldCache_.rightEdgeMx[l] = next.layer[l].rightEdgeMx;
+    }
+    fieldCache_.map3000.assign(r + 0x3000, r + 0x7000);
+    fieldCache_.metaB000.assign(r + 0xB000, r + 0xD000);
   }
 
   wideFrame_ = next;
@@ -454,7 +512,60 @@ int Engine::wideTile(int layer, int screenX, int screenY) const {
   const int wx = wl.worldX + dh + screenX;
   const int wy = wl.worldY + dv + screenY;
   if (wx < 0 || wx >= maxPxX || wy < 0 || wy >= maxPxY) return -2;
-  return interiorMapTile(r, layer, wl.maskX, wl.maskY, wx >> 3, wy >> 3);
+  const uint8_t* map3000 = wideFrame_.useCache ? fieldCache_.map3000.data() : (r + 0x3000);
+  const uint8_t* metaB000 = wideFrame_.useCache ? fieldCache_.metaB000.data() : (r + 0xB000);
+  return interiorMapTileBuf(map3000, metaB000, layer, wl.maskX, wl.maskY, wx >> 3, wy >> 3);
+}
+
+bool Engine::battleBandCallback(void* user, int line, int* keepLeft, int* keepRight) {
+  return static_cast<const Engine*>(user)->battleBand(line, keepLeft, keepRight);
+}
+
+bool Engine::battleBand(int line, int* keepLeft, int* keepRight) const {
+  if (!snes_ || !snes_->ppu) return false;
+  const uint8_t* r = snes_->ram;
+  if ((r[ram::kBattleFlag] & 1) == 0) return false;
+  const Ppu* ppu = snes_->ppu;
+  // Detect Chrono Trigger's V-IRQ battle window band (BG1+BG3 switched to tilemap $7800, BG2+OBJ off).
+  if (ppu->bgLayer[0].tilemapAdr != 0x7800 || ppu->bgLayer[2].tilemapAdr != 0x7800 ||
+      ppu->layer[1].mainScreenEnabled || ppu->layer[4].mainScreenEnabled) {
+    return false;
+  }
+
+  // Row inside the $7800 window tilemap: rows 0..6 are the main status/command window (whether
+  // positioned at Top or Bottom in CT's Config); rows 20..27 are the message/target banner.
+  const int row = ((line + ppu->bgLayer[2].vScroll) >> 3) & 0x1f;
+  const uint16_t* vram = ppu->vram;
+  const bool hasPartyHud =
+      ((vram[0x7820 + 19] & 0x3ff) == 0x164) && ((vram[0x7820 + 20] & 0x3ff) == 0x166) &&
+      ((vram[0x7820 + 23] & 0x3ff) == 0x165) && ((vram[0x7820 + 24] & 0x3ff) == 0x166);
+  const bool hasCmdMenu =
+      (((vram[0x7840 + 2] & 0x3ff) == 0x1A0) && ((vram[0x7840 + 3] & 0x3ff) == 0x1CD) &&
+       ((vram[0x7840 + 4] & 0x3ff) == 0x1CD) && ((vram[0x7840 + 5] & 0x3ff) == 0x1E8)) ||
+      (((vram[0x7880 + 2] & 0x3ff) == 0x1B3) && ((vram[0x7880 + 3] & 0x3ff) == 0x1BE) &&
+       ((vram[0x7880 + 4] & 0x3ff) == 0x1BC) && ((vram[0x7880 + 5] & 0x3ff) == 0x1C1));
+
+  if (hideBattleHud_ && row <= 10 && hasPartyHud) {
+    if (hasCmdMenu) {
+      // Keep only the compact [ Att. / Tech / Item ] box (cols 0..6, 56 px wide); hide enemy/party HUD.
+      *keepLeft = 0;
+      *keepRight = 56;
+    } else {
+      // Hide the entire redundant [ Enemy List | Party HP/MP/ATB ] HUD box.
+      *keepLeft = 0;
+      *keepRight = 0;
+    }
+    return true;
+  }
+
+  // For Tech/Item submenus and bottom banners, keep the full 0..255 window while rendering
+  // seamless widescreen battlefield pixels in the left/right margins.
+  if (wideExtra_ > 0 && wideFrame_.active) {
+    *keepLeft = 0;
+    *keepRight = 256;
+    return true;
+  }
+  return false;
 }
 
 void Engine::setOverclock(bool on) {
@@ -608,6 +719,11 @@ int Engine::techMp(int id) const {
   return rom_[ram::kRomTechMp + (size_t)(id - 1)];
 }
 
+std::string Engine::enemyName(int id) const {
+  if (rom_.empty() || id < 0 || id > 255) return {};
+  return decodeText(&rom_[ram::kRomEnemyNames + (size_t)id * 11], 11);
+}
+
 bool Engine::canAutoRunNow() const {
   if (!snap_.fieldIdle || !snes_ || !snes_->ppu) return false;
   const bool isOverworld = snap_.location >= 0x1F0 && snap_.location <= 0x1F7;
@@ -729,7 +845,8 @@ void Engine::readState() {
       const uint32_t b = ram::kBattleStats + (uint32_t)i * ram::kBattleStride;
       int hp = u16(b), maxHp = u16(b + 2);
       if (maxHp == 0 || maxHp == 0xffff || hp > maxHp || r[ram::kAtb + i] >= 100) continue;
-      s.enemies.push_back({i - 3, hp, maxHp, {}});
+      int eid = r[ram::kBattleEnemyIds + (i - 3)];
+      s.enemies.push_back({i - 3, hp, maxHp, eid < 0xff ? enemyName(eid) : std::string()});
     }
   }
   s.items.clear();
@@ -837,6 +954,7 @@ void Engine::reset() {
   releaseAll();
   snes_reset(snes_, true);
   wideFrame_ = WideFrame();
+  fieldCache_ = FieldMapCache();
   snap_ = Snapshot();
 }
 

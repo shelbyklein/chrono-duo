@@ -97,6 +97,9 @@ Ppu* ppu_init(Snes* snes) {
   ppu->frameStartUser = NULL;
   ppu->wideTileHook = NULL;
   ppu->wideTileUser = NULL;
+  ppu->battleBandHook = NULL;
+  ppu->battleBandUser = NULL;
+  ppu->hasBaseLineState = false;
   memset(ppu->wideClipLine, 0, sizeof(ppu->wideClipLine));
   ppu->snapSrc = NULL;
   ppu->skipRender = false;
@@ -309,6 +312,46 @@ void ppu_handleFrameStart(Ppu* ppu) {
   ppu->evenFrame = !ppu->evenFrame;
 }
 
+static void ppu_captureLineState(const Ppu* ppu, PpuLineState* st) {
+  memcpy(st->bgLayer, ppu->bgLayer, sizeof(st->bgLayer));
+  memcpy(st->layer, ppu->layer, sizeof(st->layer));
+  memcpy(st->windowLayer, ppu->windowLayer, sizeof(st->windowLayer));
+  st->window1left = ppu->window1left;
+  st->window1right = ppu->window1right;
+  st->window2left = ppu->window2left;
+  st->window2right = ppu->window2right;
+  st->clipMode = ppu->clipMode;
+  st->preventMathMode = ppu->preventMathMode;
+  st->addSubscreen = ppu->addSubscreen;
+  st->subtractColor = ppu->subtractColor;
+  st->halfColor = ppu->halfColor;
+  memcpy(st->mathEnabled, ppu->mathEnabled, sizeof(st->mathEnabled));
+  st->fixedColorR = ppu->fixedColorR;
+  st->fixedColorG = ppu->fixedColorG;
+  st->fixedColorB = ppu->fixedColorB;
+  st->bg3priority = ppu->bg3priority;
+}
+
+static void ppu_applyLineState(Ppu* ppu, const PpuLineState* st) {
+  memcpy(ppu->bgLayer, st->bgLayer, sizeof(st->bgLayer));
+  memcpy(ppu->layer, st->layer, sizeof(st->layer));
+  memcpy(ppu->windowLayer, st->windowLayer, sizeof(st->windowLayer));
+  ppu->window1left = st->window1left;
+  ppu->window1right = st->window1right;
+  ppu->window2left = st->window2left;
+  ppu->window2right = st->window2right;
+  ppu->clipMode = st->clipMode;
+  ppu->preventMathMode = st->preventMathMode;
+  ppu->addSubscreen = st->addSubscreen;
+  ppu->subtractColor = st->subtractColor;
+  ppu->halfColor = st->halfColor;
+  memcpy(ppu->mathEnabled, st->mathEnabled, sizeof(st->mathEnabled));
+  ppu->fixedColorR = st->fixedColorR;
+  ppu->fixedColorG = st->fixedColorG;
+  ppu->fixedColorB = st->fixedColorB;
+  ppu->bg3priority = st->bg3priority;
+}
+
 void ppu_runLine(Ppu* ppu, int line) {
   // called for lines 1-224/239
   // evaluate sprites
@@ -332,6 +375,8 @@ void ppu_runLine(Ppu* ppu, int line) {
     memcpy(ppu->winEdgesPrev, ppu->winEdges, sizeof(ppu->winEdges));   // see ppu_windowEdge
     ppu->snapH = ppu->bgLayer[0].hScroll;
     ppu->snapV = ppu->bgLayer[0].vScroll;
+    ppu_captureLineState(ppu, &ppu->baseLineState);
+    ppu->hasBaseLineState = true;
     if(ppu->frameStartHook) ppu->frameStartHook(ppu->frameStartUser);
   }
   if(ppu->skipRender) return;   // frame not shown (fast-forward): game state only
@@ -345,14 +390,34 @@ void ppu_runLine(Ppu* ppu, int line) {
     keepMain[l] = ppu->layer[l].mainScreenEnabled;
     if(ppu->forceMain & (1 << l)) ppu->layer[l].mainScreenEnabled = true;
   }
-  if(!ppu->forcedBlank) ppu_prepareLine(ppu, line);
   if(ppu->briLutFor != ppu->brightness) {   // 5-bit colour -> 8-bit at the current brightness
     for(int v = 0; v < 32; v++) ppu->briLut[v] = ((v << 3) | (v >> 2)) * ppu->brightness / 15;
     ppu->briLutFor = ppu->brightness;
   }
   int extra = ppu->wideExtra;
-  for(int x = -extra; x < 256 + extra; x++) {
-    ppu_handlePixel(ppu, x, line);
+  int keepL = 0, keepR = 256;
+  if(ppu->hasBaseLineState && ppu->battleBandHook &&
+     ppu->battleBandHook(ppu->battleBandUser, line, &keepL, &keepR)) {
+    if(keepL < 0) keepL = 0;
+    if(keepR > 256) keepR = 256;
+    if(keepR < keepL) keepR = keepL;
+    PpuLineState savedWin;
+    ppu_captureLineState(ppu, &savedWin);
+    ppu_applyLineState(ppu, &ppu->baseLineState);
+    if(!ppu->forcedBlank) ppu_prepareLine(ppu, line);
+    for(int x = -extra; x < keepL; x++) ppu_handlePixel(ppu, x, line);
+    for(int x = keepR; x < 256 + extra; x++) ppu_handlePixel(ppu, x, line);
+    ppu_applyLineState(ppu, &savedWin);
+    if(keepL < keepR) {
+      ppu->bgCacheGen++;
+      if(!ppu->forcedBlank) ppu_prepareLine(ppu, line);
+      for(int x = keepL; x < keepR; x++) ppu_handlePixel(ppu, x, line);
+    }
+  } else {
+    if(!ppu->forcedBlank) ppu_prepareLine(ppu, line);
+    for(int x = -extra; x < 256 + extra; x++) {
+      ppu_handlePixel(ppu, x, line);
+    }
   }
   for(int l = 0; l < 4; l++) ppu->layer[l].mainScreenEnabled = keepMain[l];
 }
@@ -1002,7 +1067,8 @@ static void ppu_evaluateSprites(Ppu* ppu, int line) {
       // in y-range, get the x location, using the high bit as well
       int x = ppu->oam[index] & 0xff;
       x |= ((ppu->highOam[index >> 3] >> (index & 7)) & 1) << 8;
-      if(x > 255 + ppu->wideExtra) x -= 512;
+      // SNES OAM X is 9-bit signed (256..511 => -256..-1); x=256 (-256) is the standard hidden-sprite sentinel.
+      if(x > 255) x -= 512;
       // if in x-range, record
       if(x > -spriteSize - ppu->wideExtra) {
         // break if we found 32 sprites already
@@ -1025,7 +1091,7 @@ static void ppu_evaluateSprites(Ppu* ppu, int line) {
     int spriteSize = spriteSizes[ppu->objSize][(ppu->highOam[index >> 3] >> ((index & 7) + 1)) & 1];
     int x = ppu->oam[index] & 0xff;
     x |= ((ppu->highOam[index >> 3] >> (index & 7)) & 1) << 8;
-    if(x > 255 + ppu->wideExtra) x -= 512;
+    if(x > 255) x -= 512;
     if(x > -spriteSize - ppu->wideExtra) {
       // update row according to obj-interlace
       if(ppu->objInterlace) row = row * 2 + (ppu->evenFrame ? 0 : 1);

@@ -116,6 +116,13 @@ final class EmulatorSession {
         }
     }
 
+    var hideBattleHud: Bool {
+        didSet {
+            UserDefaults.standard.set(hideBattleHud, forKey: "ChronoHideBattleHud")
+            bridge.setHideBattleHud(hideBattleHud)
+        }
+    }
+
     var crtFilter: CRTFilter {
         didSet {
             UserDefaults.standard.set(crtFilter.rawValue, forKey: "ChronoCRTFilter")
@@ -269,6 +276,7 @@ final class EmulatorSession {
         swapScreens = d.bool(forKey: "ChronoSwapScreens")
         fastForwardSpeed = d.object(forKey: "ChronoFFSpeed") as? Int ?? 3
         widescreen = d.object(forKey: "ChronoWidescreen") as? Bool ?? true
+        hideBattleHud = d.object(forKey: "ChronoHideBattleHud") as? Bool ?? true
         let initialCRT: CRTFilter
         if let raw = d.string(forKey: "ChronoCRTFilter"), let saved = CRTFilter(rawValue: raw) {
             initialCRT = saved
@@ -394,6 +402,7 @@ final class EmulatorSession {
         guard bridge.start(withROMPath: url.path, saveDirectory: savesDir.path) else { return false }
         bridge.setFastForwardSpeed(fastForwardSpeed)
         bridge.setAutoRun(autoRun)
+        bridge.setHideBattleHud(hideBattleHud)
         appliedExtraColumns = -1
         updateTopExtraColumns()
         if bridge.resumeAvailable() && bridge.resumeSuspended() {

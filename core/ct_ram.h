@@ -33,15 +33,17 @@ constexpr uint32_t kWorldLeadY = 0x0E08;   // 16-bit lead char world Y on overwo
 constexpr uint32_t kWorldCamX = 0x0020;    // 16-bit camera X on overworld maps           (verified)
 constexpr uint32_t kWorldCamY = 0x0026;    // 16-bit camera Y on overworld maps           (verified)
 
-constexpr uint32_t kBattleFlag = 0x0117;   // bit 0 set in battle               (infoscope)
-constexpr uint32_t kBattleStats = 0x5E30;  // 11 x 0x80: 0-2 party, 3-10 enemies; +0 HP, +2 max HP (infoscope)
+constexpr uint32_t kBattleFlag = 0x0117;   // bit 0 set in battle               (verified)
+constexpr uint32_t kBattleStats = 0x5E30;  // 11 x 0x80: 0-2 party, 3-10 enemies; +0 HP, +2 max HP (verified)
 constexpr uint32_t kBattleStride = 0x80;
-constexpr uint32_t kAtb = 0xAFAB;          // 11 bytes, counts down; < 100 while active (infoscope)
+constexpr uint32_t kBattleEnemyIds = 0xAF02; // 8 bytes: enemy species id for slots 3..10, 0xFF empty (verified)
+constexpr uint32_t kAtb = 0xAFAB;          // 11 bytes, counts down to 0 (ready); < 100 while active (verified)
 
 // ROM (headerless file offsets).
 constexpr uint32_t kRomItemNames = 0x0C0B5E;   // 11 bytes each: icon + 10 chars (verified)
 constexpr uint32_t kRomTechNames = 0x0C15CF;   // 116 x 11 bytes, 1-based tech ids 1..116 (verified)
 constexpr uint32_t kRomTechMp = 0x0C253C;      // 56 single-tech MP costs (verified)
+constexpr uint32_t kRomEnemyNames = 0x0C6500;  // 256 x 11 bytes, 0-based enemy ids (verified)
 constexpr uint32_t kRomFont8 = 0x3F8C60;       // 8x8 2bpp menu font, 256 glyphs indexed by text code (verified)
 
 }  // namespace ctd::ram

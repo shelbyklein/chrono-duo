@@ -102,6 +102,9 @@ struct CompanionView: View {
         case .setWidescreen(let on):
             session.widescreen = on
             session.haptics.play(.tick)
+        case .setHideBattleHud(let hide):
+            session.hideBattleHud = hide
+            session.haptics.play(.tick)
         case .setCRTFilter(let filter):
             session.crtFilter = filter
             session.haptics.play(.tick)
@@ -129,6 +132,7 @@ struct CompanionView: View {
                                   itemKind: itemKind, techKind: techKind,
                                   revealEnemyHP: session.revealEnemyHP,
                                   widescreen: session.widescreen,
+                                  hideBattleHud: session.hideBattleHud,
                                   crtFilter: session.crtFilter,
                                   autoRun: session.autoRun,
                                   controlMode: session.controlMode,
@@ -158,6 +162,7 @@ enum HitAction {
     case setFastForwardSpeed(Int)
     case setRevealEnemyHP(Bool)
     case setWidescreen(Bool)
+    case setHideBattleHud(Bool)
     case setCRTFilter(CRTFilter)
     case setAutoRun(Bool)
     case setSwapScreens(Bool)
@@ -251,6 +256,7 @@ private struct CompanionRenderer {
     let techKind: TechKind
     let revealEnemyHP: Bool
     let widescreen: Bool
+    let hideBattleHud: Bool
     let crtFilter: CRTFilter
     let autoRun: Bool
     let controlMode: ControlMode
@@ -266,7 +272,7 @@ private struct CompanionRenderer {
     private let line = 10
 
     init(width: Int, height: Int, game: CTGameSnapshot?, tab: CompanionTab, selectedMember: Int,
-         itemKind: ItemKind, techKind: TechKind, revealEnemyHP: Bool, widescreen: Bool, crtFilter: CRTFilter, autoRun: Bool,
+         itemKind: ItemKind, techKind: TechKind, revealEnemyHP: Bool, widescreen: Bool, hideBattleHud: Bool, crtFilter: CRTFilter, autoRun: Bool,
          controlMode: ControlMode, fastForwardSpeed: Int, swapScreens: Bool, stateSlotsUsed: [Bool],
          era: String, scroll: Int, atb: AtbTracker) {
         self.width = width
@@ -278,6 +284,7 @@ private struct CompanionRenderer {
         self.techKind = techKind
         self.revealEnemyHP = revealEnemyHP
         self.widescreen = widescreen
+        self.hideBattleHud = hideBattleHud
         self.crtFilter = crtFilter
         self.autoRun = autoRun
         self.controlMode = controlMode
@@ -595,15 +602,21 @@ private struct CompanionRenderer {
         textRight(&c, "\(left)", right: ex + ew - inset, ey + inset - 1, CTTheme.textGrey)
         for (i, e) in enemies.enumerated() {
             let ly = ey + inset - 1 + line * (i + 1)
-            text(&c, "\(e.slot + 1)", ex + inset, ly)
-            let barX = ex + inset + 12
+            let label = e.name.isEmpty ? "\(e.slot + 1)" : fit(e.name, 10)
+            let dead = e.hp == 0
+            text(&c, label, ex + inset, ly, dead ? CTTheme.textGrey : CTTheme.textWhite)
+            let nameW = max(font.measure(label) + 4, 84)
+            let barX = ex + inset + nameW
             if revealEnemyHP {
                 let numStr = num(e.hp, 5)
-                let barW = ew - inset * 2 - 12 - font.measure(numStr) - 4
-                bar(&c, x: barX, y: ly + 2, w: barW, frac: e.maxHp > 0 ? Double(e.hp) / Double(e.maxHp) : 0, color: 0xe84848)
-                textRight(&c, numStr, right: ex + ew - inset, ly)
+                let numW = font.measure(numStr)
+                let barW = ew - inset * 2 - nameW - numW - 4
+                if barW >= 12 {
+                    bar(&c, x: barX, y: ly + 2, w: barW, frac: e.maxHp > 0 ? Double(e.hp) / Double(e.maxHp) : 0, color: 0xe84848)
+                }
+                textRight(&c, numStr, right: ex + ew - inset, ly, dead ? CTTheme.textGrey : CTTheme.textWhite)
             } else {
-                text(&c, e.hp > 0 ? "???" : "-", barX, ly, e.hp > 0 ? CTTheme.textWhite : CTTheme.textGrey)
+                textRight(&c, dead ? "KO" : "???", right: ex + ew - inset, ly, dead ? CTTheme.textGrey : CTTheme.textWhite)
             }
         }
         return max(y, ey + eh)
@@ -888,6 +901,10 @@ private struct CompanionRenderer {
         optionRow("WIDESCRN", choices: [
             ("ON", widescreen, .setWidescreen(true)),
             ("OFF", !widescreen, .setWidescreen(false)),
+        ])
+        optionRow("BTL HUD", choices: [
+            ("HIDE", hideBattleHud, .setHideBattleHud(true)),
+            ("SHOW", !hideBattleHud, .setHideBattleHud(false)),
         ])
         optionRow("CRT", choices: CRTFilter.allCases.map { ($0.shortLabel, crtFilter == $0, .setCRTFilter($0)) })
         optionRow("AUTO RUN", choices: [

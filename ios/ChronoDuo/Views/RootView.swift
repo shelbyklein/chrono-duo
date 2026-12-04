@@ -845,6 +845,8 @@ struct RootView: View {
 
                     Toggle("Widescreen", isOn: $session.widescreen)
 
+                    Toggle("Hide Battle HUD", isOn: $session.hideBattleHud)
+
                     Toggle("Permanent Run", isOn: $session.autoRun)
 
                     Toggle("Game on Bottom", isOn: $session.swapScreens)

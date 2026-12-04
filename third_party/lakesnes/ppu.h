@@ -39,6 +39,18 @@ typedef struct WindowLayer {
   uint8_t maskLogic;
 } WindowLayer;
 
+typedef struct PpuLineState {
+  BgLayer bgLayer[4];
+  Layer layer[5];
+  WindowLayer windowLayer[6];
+  uint8_t window1left, window1right, window2left, window2right;
+  uint8_t clipMode, preventMathMode;
+  bool addSubscreen, subtractColor, halfColor;
+  bool mathEnabled[6];
+  uint8_t fixedColorR, fixedColorG, fixedColorB;
+  bool bg3priority;
+} PpuLineState;
+
 struct Ppu {
   Snes* snes;
   // vram access
@@ -178,6 +190,13 @@ struct Ppu {
   // returns >= 0 for a SNES tilemap word, -1 to use native VRAM, -2 to blank/clip to black.
   int (*wideTileHook)(void* user, int layer, int screenX, int screenY);
   void* wideTileUser;
+  // Optional battle HUD / window-band override hook (not part of save states).
+  // Returns true to render [keepLeft, keepRight) with current scanline registers and
+  // everything outside [keepLeft, keepRight) (including widescreen margins) with line-1 battlefield registers.
+  bool (*battleBandHook)(void* user, int line, int* keepLeft, int* keepRight);
+  void* battleBandUser;
+  PpuLineState baseLineState;
+  bool hasBaseLineState;
   uint8_t wideClipLine[PPU_WIDE_W];
   uint8_t wideWrap;     // BG layers (bit per layer) allowed to wrap into the margins (battle backgrounds)
   bool wideBackdrop;    // the frame is one colour (a fade/flash): margins show the backdrop too

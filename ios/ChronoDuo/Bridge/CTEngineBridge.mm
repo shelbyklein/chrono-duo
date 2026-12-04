@@ -128,6 +128,7 @@ NSString *ns(const std::string &s) { return [NSString stringWithUTF8String:s.c_s
 @interface CTEnemyInfo ()
 @property (nonatomic, readwrite) NSInteger slot;
 @property (nonatomic, readwrite) NSInteger hp, maxHp;
+@property (nonatomic, readwrite, copy) NSString *name;
 @end
 @implementation CTEnemyInfo
 @end
@@ -166,6 +167,7 @@ NSString *ns(const std::string &s) { return [NSString stringWithUTF8String:s.c_s
     std::atomic<float> _walkTargetNormX, _walkTargetNormY;
     std::atomic<bool> _fastForward;
     std::atomic<bool> _autoRun;
+    std::atomic<bool> _hideBattleHud;
     std::atomic<int> _topW, _topH, _topExtra;
     std::atomic<uint64_t> _topGen, _snapGen;
     std::atomic<int64_t> _lastMotionMs;
@@ -233,6 +235,7 @@ NSString *ns(const std::string &s) { return [NSString stringWithUTF8String:s.c_s
         _walkTargetNormY.store(0.5f);
         _fastForward.store(false);
         _autoRun.store(false);
+        _hideBattleHud.store(true);
         _walkMode = 0;
         _walkTargetWorldX = _walkTargetWorldY = 0;
         _stuckRefX = _stuckRefY = _stuckFrames = 0;
@@ -341,6 +344,7 @@ NSString *ns(const std::string &s) { return [NSString stringWithUTF8String:s.c_s
         }
         _engine->setFastForwardToggle(_fastForward.load(std::memory_order_relaxed));
         _engine->setWidescreen(_topExtra.load(std::memory_order_relaxed));
+        _engine->setHideBattleHud(_hideBattleHud.load(std::memory_order_relaxed));
         [self loadBundledSideArtLocked];
         _topW.store(_engine->topW(), std::memory_order_relaxed);
         _topH.store(_engine->topH(), std::memory_order_relaxed);
@@ -614,6 +618,12 @@ NSString *ns(const std::string &s) { return [NSString stringWithUTF8String:s.c_s
     }
 }
 
+- (void)setHideBattleHud:(BOOL)hide {
+    _hideBattleHud.store(hide, std::memory_order_relaxed);
+    std::lock_guard<std::mutex> g(_engineLock);
+    if (_engine) _engine->setHideBattleHud(hide);
+}
+
 - (void)setOverclock:(BOOL)enabled {
     std::lock_guard<std::mutex> g(_engineLock);
     if (_engine) _engine->setOverclock(enabled);
@@ -764,6 +774,7 @@ NSString *ns(const std::string &s) { return [NSString stringWithUTF8String:s.c_s
         en.slot = e.slot;
         en.hp = e.hp;
         en.maxHp = e.maxHp;
+        en.name = [NSString stringWithUTF8String:e.name.c_str()] ?: @"";
         [enemies addObject:en];
     }
     o.party = party;

@@ -80,6 +80,7 @@ typedef NS_ENUM(NSInteger, CTRomStatus) {
 @interface CTEnemyInfo : NSObject
 @property (nonatomic, readonly) NSInteger slot;
 @property (nonatomic, readonly) NSInteger hp, maxHp;
+@property (nonatomic, readonly, copy) NSString *name;
 @end
 
 @interface CTGameSnapshot : NSObject
@@ -145,6 +146,7 @@ typedef void (^CTTopFrameBlock)(const uint32_t *pixels,
 - (void)setFastForwardSpeed:(NSInteger)speed;
 - (void)setAutoRun:(BOOL)enabled;
 - (void)setTopExtraColumns:(NSInteger)extraColumns;
+- (void)setHideBattleHud:(BOOL)hide;
 - (void)setOverclock:(BOOL)enabled;
 
 /// Lock-free real-time audio pull (called on AVAudioSourceNode render thread).

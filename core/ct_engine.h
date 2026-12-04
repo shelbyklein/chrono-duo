@@ -78,6 +78,10 @@ class Engine {
   // Extra columns either side of the 256-pixel picture (0 = original 4:3).
   void setWidescreen(int extraColumns);
   int widescreen() const { return wideExtra_; }
+  // Hide the redundant on-screen battle party/enemy status HUD (already on the companion),
+  // while keeping Att./Tech/Item menus, Tech/Item lists, and bottom message banners visible.
+  void setHideBattleHud(bool hide) { hideBattleHud_ = hide; }
+  bool hideBattleHud() const { return hideBattleHud_; }
   // Optional location-keyed SNES-resolution (stripW x 224, 0x00RRGGBB) outpainted side strips
   // composited into clipped margins of narrow single-screen rooms with live SNES brightness/fades.
   void setLocationSideArt(int locationId, int stripW, const uint32_t* leftRgb, const uint32_t* rightRgb);
@@ -100,6 +104,7 @@ class Engine {
   void playerPos(int& worldX, int& worldY, int& screenX, int& screenY) const;
   std::string itemName(int id) const;
   std::string techName(int id) const;         // 1-based tech id 1..116
+  std::string enemyName(int id) const;        // 0-based enemy species id 0..255
   int techIcon(int id) const;                 // 0x2F magic star if present, else 0
   int techMp(int id) const;                   // MP cost for single techs 1..56
   int itemIcon(int id) const;                 // the icon glyph code in front of the item's name (0 none)
@@ -151,13 +156,24 @@ class Engine {
   };
   struct WideFrame {
     bool active = false;
+    bool useCache = false;
     int prevLocation = -1;
     WideLayer layer[3];
+  };
+  struct FieldMapCache {
+    int location = -1;
+    int maskX[3] = {};
+    int maskY[3] = {};
+    int rightEdgeMx[3] = {};
+    std::vector<uint8_t> map3000;    // 0x4000 bytes copied from WRAM $7E:3000..$6FFF
+    std::vector<uint8_t> metaB000;   // 0x2000 bytes copied from WRAM $7E:B000..$CFFF
   };
   static void frameStartCallback(void* user);
   void onFrameStart();
   static int wideTileCallback(void* user, int layer, int screenX, int screenY);
   int wideTile(int layer, int screenX, int screenY) const;
+  static bool battleBandCallback(void* user, int line, int* keepLeft, int* keepRight);
+  bool battleBand(int line, int* keepLeft, int* keepRight) const;
   void readState();
   std::string decodeText(const uint8_t* p, int len) const;
   std::string statePath(int slot) const;
@@ -167,7 +183,9 @@ class Engine {
   std::vector<uint32_t> top_;
   int wideExtra_ = 0;
   int topW_ = 256;
+  bool hideBattleHud_ = true;
   WideFrame wideFrame_;
+  FieldMapCache fieldCache_;
   std::unordered_map<int, SideArt> sideArt_;
   bool ffHold_ = false, ffToggle_ = false;
   int ffSpeed_ = 3;
