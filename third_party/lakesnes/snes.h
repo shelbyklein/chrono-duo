@@ -58,7 +58,9 @@ struct Snes {
   uint16_t divideResult;
   // misc
   bool fastMem;
-  bool overclock;   // eb-thor: faster CPU, no game slowdown (not part of save states)
+  bool overclock;       // eb-thor: faster CPU, no game slowdown (not part of save states)
+  double apuClockScale; // chrono-duo: inverse APU clock scale during fast-forward (not part of save states)
+  int apuSyncCycles;    // chrono-duo: master cycles to keep APU at 1.0x during $2140-$217F handshakes
   uint8_t openBus;
   // eb-thor: optional debug/patch hooks (not part of save states)
   void (*writeHook)(Snes* snes, uint32_t adr, uint8_t val);            // CPU bus writes

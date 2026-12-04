@@ -30,6 +30,8 @@ Snes* snes_init(void) {
   Snes* snes = malloc(sizeof(Snes));
   snes->cpu = cpu_init(snes, snes_cpuRead, snes_cpuWrite, snes_cpuIdle);
   snes->overclock = false;
+  snes->apuClockScale = 1.0;
+  snes->apuSyncCycles = 0;
   snes->apu = apu_init(snes);
   snes->dma = dma_init(snes);
   snes->ppu = ppu_init(snes);
@@ -88,6 +90,8 @@ void snes_reset(Snes* snes, bool hard) {
   snes->divideA = 0xffff;
   snes->divideResult = 0x101;
   snes->fastMem = false;
+  snes->apuClockScale = 1.0;
+  snes->apuSyncCycles = 0;
   snes->openBus = 0;
 }
 
@@ -156,7 +160,13 @@ void snes_syncCycles(Snes* snes, bool start, int syncCycles) {
 }
 
 static void snes_runCycle(Snes* snes) {
-  snes->apuCatchupCycles += (snes->palTiming ? apuCyclesPerMasterPal : apuCyclesPerMaster) * 2.0;
+  double apuRate = snes->palTiming ? apuCyclesPerMasterPal : apuCyclesPerMaster;
+  if(snes->apuSyncCycles > 0) {
+    snes->apuSyncCycles -= 2;
+  } else if(snes->apuClockScale > 0.0 && snes->apuClockScale != 1.0) {
+    apuRate *= snes->apuClockScale;
+  }
+  snes->apuCatchupCycles += apuRate * 2.0;
   snes->cycles += 2;
   // check for h/v timer irq's
   bool condition = (
@@ -265,6 +275,7 @@ uint8_t snes_readBBus(Snes* snes, uint8_t adr) {
   }
   if(adr < 0x80) {
     snes_catchupApu(snes); // catch up the apu before reading
+    if(snes->apuClockScale > 0.0 && snes->apuClockScale != 1.0) snes->apuSyncCycles = 4096;
     return snes->apu->outPorts[adr & 0x3];
   }
   if(adr == 0x80) {
@@ -282,6 +293,7 @@ void snes_writeBBus(Snes* snes, uint8_t adr, uint8_t val) {
   }
   if(adr < 0x80) {
     snes_catchupApu(snes); // catch up the apu before writing
+    if(snes->apuClockScale > 0.0 && snes->apuClockScale != 1.0) snes->apuSyncCycles = 4096;
     snes->apu->inPorts[adr & 0x3] = val;
     return;
   }

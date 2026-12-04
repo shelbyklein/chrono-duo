@@ -80,9 +80,10 @@ struct Dsp {
   int8_t firValues[8];
   int16_t firBufferL[8];
   int16_t firBufferR[8];
-  // sample ring buffer (1024 samples, *2 for stereo)
-  int16_t sampleBuffer[0x400 * 2];
-  uint16_t sampleOffset; // current offset in samplebuffer
+  // sample ring buffer (4096 stereo samples, ~128 ms)
+  int16_t sampleBuffer[0x1000 * 2];
+  uint64_t sampleOffset; // total DSP samples written since reset
+  double sampleRead;     // continuous fractional read cursor in sampleBuffer
 };
 
 Dsp* dsp_init(Apu* apu);

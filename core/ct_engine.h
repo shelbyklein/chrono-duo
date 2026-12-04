@@ -82,6 +82,9 @@ class Engine {
   // composited into clipped margins of narrow single-screen rooms with live SNES brightness/fades.
   void setLocationSideArt(int locationId, int stripW, const uint32_t* leftRgb, const uint32_t* rightRgb);
   void setOverclock(bool on);
+  // Inverse APU clock scale (1.0 normally; 1.0 / framesPerTick during fast-forward)
+  // so music plays at normal 1.0x pitch and tempo while the game fast-forwards.
+  void setApuClockScale(double scale);
 
   void runFrame(bool shown = true);
   void audio(int16_t* interleavedStereo, int frames);   // samples for the frame just run

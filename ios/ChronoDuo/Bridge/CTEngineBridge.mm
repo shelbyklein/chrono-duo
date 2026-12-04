@@ -887,7 +887,6 @@ NSString *ns(const std::string &s) { return [NSString stringWithUTF8String:s.c_s
     using clock = std::chrono::steady_clock;
     constexpr int64_t kFrameNs = 1000000000LL / 60;
     std::vector<int16_t> samples((kFramesPerTick + 16) * 2);
-    std::vector<int16_t> skipSamples((kFramesPerTick + 16) * 2);
 
     int64_t acc = 0;
     int64_t lastVs = 0;
@@ -941,15 +940,20 @@ NSString *ns(const std::string &s) { return [NSString stringWithUTF8String:s.c_s
             if (!_engine) continue;
 
             if (_engine->fastForward()) {
-                const int extraFrames = _engine->fastForwardSpeed() - 1;
-                for (int extra = 0; extra < extraFrames && elapsedMs(t0) + hiddenMs + frameMs < 13.5; extra++) {
+                const int speed = std::max(1, _engine->fastForwardSpeed());
+                const double availHidden = std::max(0.0, 13.5 - frameMs);
+                const int budgetExtra = static_cast<int>(availHidden / std::max(0.5, hiddenMs));
+                const int plannedExtra = std::clamp(std::min(speed - 1, budgetExtra), 0, speed - 1);
+                _engine->setApuClockScale(1.0 / static_cast<double>(1 + plannedExtra));
+                for (int extra = 0; extra < plannedExtra && elapsedMs(t0) + hiddenMs + frameMs < 13.5; extra++) {
                     auto h0 = clock::now();
                     [self stepTouchNavLocked];
                     [self syncButtonsLocked];
                     _engine->runFrame(false);
-                    _engine->audio(skipSamples.data(), kFramesPerTick);
                     hiddenMs = hiddenMs * 0.8 + elapsedMs(h0) * 0.2;
                 }
+            } else {
+                _engine->setApuClockScale(1.0);
             }
 
             auto f0 = clock::now();

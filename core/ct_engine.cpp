@@ -461,6 +461,12 @@ void Engine::setOverclock(bool on) {
   if (snes_) snes_->overclock = on;
 }
 
+void Engine::setApuClockScale(double scale) {
+  if (!snes_) return;
+  if (scale <= 0.0) scale = 1.0;
+  snes_->apuClockScale = scale;
+}
+
 void Engine::runFrame(bool shown) {
   if (!snes_) return;
   snes_->ppu->skipRender = !shown;
@@ -797,6 +803,11 @@ bool Engine::loadState(int slot) {
   int nb = snes_saveBattery(snes_, battery.data());
   bool ok = snes_loadState(snes_, st.data(), (int)st.size());
   if (ok && nb > 0) snes_loadBattery(snes_, battery.data(), nb);
+  if (ok && snes_->apu && snes_->apu->dsp) {
+    std::memset(snes_->apu->dsp->sampleBuffer, 0, sizeof(snes_->apu->dsp->sampleBuffer));
+    snes_->apu->dsp->sampleRead = (double)snes_->apu->dsp->sampleOffset;
+    snes_->apuSyncCycles = 0;
+  }
   wideFrame_ = WideFrame();
   releaseAll();
   return ok;

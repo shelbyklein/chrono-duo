@@ -135,6 +135,7 @@ void dsp_reset(Dsp* dsp) {
   memset(dsp->firBufferR, 0, sizeof(dsp->firBufferR));
   memset(dsp->sampleBuffer, 0, sizeof(dsp->sampleBuffer));
   dsp->sampleOffset = 0;
+  dsp->sampleRead = 0.0;
 }
 
 void dsp_handleState(Dsp* dsp, StateHandler* sh) {
@@ -200,8 +201,10 @@ void dsp_cycle(Dsp* dsp) {
     dsp->sampleOutR = 0;
   }
   // put final sample in the samplebuffer
-  dsp->sampleBuffer[(dsp->sampleOffset & 0x3ff) * 2] = dsp->sampleOutL;
-  dsp->sampleBuffer[(dsp->sampleOffset++ & 0x3ff) * 2 + 1] = dsp->sampleOutR;
+  uint32_t slot = (uint32_t)(dsp->sampleOffset & 0xfff) * 2;
+  dsp->sampleBuffer[slot] = dsp->sampleOutL;
+  dsp->sampleBuffer[slot + 1] = dsp->sampleOutR;
+  dsp->sampleOffset++;
 }
 
 static int clamp16(int val) {
@@ -582,13 +585,48 @@ void dsp_write(Dsp* dsp, uint8_t adr, uint8_t val) {
 }
 
 void dsp_getSamples(Dsp* dsp, int16_t* sampleData, int samplesPerFrame) {
-  // resample from 534 / 641 samples per frame to wanted value
-  float wantedSamples = (dsp->apu->snes->palTiming ? 641.0 : 534.0);
-  double adder = wantedSamples / samplesPerFrame;
-  double location = dsp->sampleOffset - wantedSamples;
+  // Resample one real-time frame of DSP audio (32040 / 60 = 534 samples NTSC) continuously.
+  const double nominal = dsp->apu->snes->palTiming ? 640.8 : 534.0;
+  double avail = (double)dsp->sampleOffset - dsp->sampleRead;
+
+  // Resync after reset, state load, or a large muted burst (e.g. song upload during fast-forward).
+  if(avail < 0.0 || avail > nominal * 3.0) {
+    dsp->sampleRead = (double)dsp->sampleOffset - nominal - 1.0;
+    if(dsp->sampleRead < 0.0) dsp->sampleRead = 0.0;
+    avail = (double)dsp->sampleOffset - dsp->sampleRead;
+  }
+
+  // Top up the APU if fewer than a full real-time frame of DSP samples was generated
+  // (for example when a fast-forward tick finishes fewer frames than planned within frame budget).
+  if(avail < nominal + 1.0) {
+    int missing = (int)(nominal + 1.0 - avail) + 1;
+    apu_runCycles(dsp->apu, missing * 32);
+    avail = (double)dsp->sampleOffset - dsp->sampleRead;
+  }
+
+  // Gently absorb small handshake bursts without audible pitch wobble.
+  double wanted = nominal;
+  double excess = avail - (nominal + 1.0);
+  if(excess > 1.0) {
+    double trim = excess * 0.12;
+    if(trim > 16.0) trim = 16.0;
+    wanted += trim;
+  }
+
+  const double adder = wanted / (double)samplesPerFrame;
+  double location = dsp->sampleRead;
   for(int i = 0; i < samplesPerFrame; i++) {
-    sampleData[i * 2] = dsp->sampleBuffer[(((int) location) & 0x3ff) * 2];
-    sampleData[i * 2 + 1] = dsp->sampleBuffer[(((int) location) & 0x3ff) * 2 + 1];
+    uint64_t i0 = (uint64_t)location;
+    double frac = location - (double)i0;
+    uint32_t idx0 = (uint32_t)(i0 & 0xfff) * 2;
+    uint32_t idx1 = (uint32_t)((i0 + 1) & 0xfff) * 2;
+    int l0 = dsp->sampleBuffer[idx0];
+    int l1 = dsp->sampleBuffer[idx1];
+    int r0 = dsp->sampleBuffer[idx0 + 1];
+    int r1 = dsp->sampleBuffer[idx1 + 1];
+    sampleData[i * 2] = (int16_t)(l0 + (int)((l1 - l0) * frac));
+    sampleData[i * 2 + 1] = (int16_t)(r0 + (int)((r1 - r0) * frac));
     location += adder;
   }
+  dsp->sampleRead = location;
 }
