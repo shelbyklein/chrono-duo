@@ -124,13 +124,15 @@ final class EmulatorSession {
     }
 
     var isCompactPortrait = false
+    var isCompactLandscape = false
 
     var useCoverPortrait43: Bool { isCompactPortrait && coverPortrait43 }
+    var effectiveHideBattleHud: Bool { hideBattleHud && !isCompactLandscape }
 
     var hideBattleHud: Bool {
         didSet {
             UserDefaults.standard.set(hideBattleHud, forKey: "ChronoHideBattleHud")
-            bridge.setHideBattleHud(hideBattleHud)
+            bridge.setHideBattleHud(effectiveHideBattleHud)
         }
     }
 
@@ -417,7 +419,7 @@ final class EmulatorSession {
         guard bridge.start(withROMPath: url.path, saveDirectory: savesDir.path) else { return false }
         bridge.setFastForwardSpeed(fastForwardSpeed)
         bridge.setAutoRun(autoRun)
-        bridge.setHideBattleHud(hideBattleHud)
+        bridge.setHideBattleHud(effectiveHideBattleHud)
         appliedExtraColumns = -1
         updateTopExtraColumns()
         if bridge.resumeAvailable() && bridge.resumeSuspended() {
@@ -524,6 +526,12 @@ final class EmulatorSession {
         guard compact != isCompactPortrait else { return }
         isCompactPortrait = compact
         updateTopExtraColumns()
+    }
+
+    func noteCompactLandscape(_ compactLandscape: Bool) {
+        guard compactLandscape != isCompactLandscape else { return }
+        isCompactLandscape = compactLandscape
+        bridge.setHideBattleHud(effectiveHideBattleHud)
     }
 
     func noteTopContainerSize(_ size: CGSize) {

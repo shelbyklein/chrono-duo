@@ -27,6 +27,7 @@ struct RootView: View {
             let isLandscape = size.width > size.height
             let isUnfoldedInner = !isCover && min(size.width, size.height) >= DuoDevice.coverLimit
             let isCompactPortrait = !isUnfoldedInner && !isLandscape
+            let isCompactLandscape = !isUnfoldedInner && isLandscape
 
             ZStack {
                 Color.black.ignoresSafeArea()
@@ -82,6 +83,9 @@ struct RootView: View {
             }
             .onChange(of: isCompactPortrait, initial: true) { _, compact in
                 session.noteCompactPortrait(compact)
+            }
+            .onChange(of: isCompactLandscape, initial: true) { _, compactLand in
+                session.noteCompactLandscape(compactLand)
             }
         }
         .ignoresSafeArea()
