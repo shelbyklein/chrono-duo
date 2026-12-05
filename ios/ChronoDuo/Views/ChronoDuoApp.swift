@@ -9,6 +9,9 @@ struct ChronoDuoApp: App {
             RootView(session: session)
                 .preferredColorScheme(.dark)
                 .tint(Color(red: 0.96, green: 0.77, blue: 0.26))
+                .onOpenURL { url in
+                    session.handleIncomingURL(url)
+                }
         }
     }
 }

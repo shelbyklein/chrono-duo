@@ -896,67 +896,63 @@ NSString *ns(const std::string &s) { return [NSString stringWithUTF8String:s.c_s
     pthread_set_qos_class_self_np(QOS_CLASS_USER_INTERACTIVE, 0);
 
     using clock = std::chrono::steady_clock;
-    constexpr int64_t kFrameNs = 1000000000LL / 60;
+    constexpr auto kFramePeriod = std::chrono::nanoseconds(1000000000LL / 60);
     std::vector<int16_t> samples((kFramesPerTick + 16) * 2);
 
-    int64_t acc = 0;
-    int64_t lastVs = 0;
-    uint64_t seen = 0;
+    auto nextTick = clock::now();
     double frameMs = 4.0;
     double hiddenMs = 1.5;
 
     while (_running.load(std::memory_order_acquire)) {
         if (_paused.load(std::memory_order_acquire)) {
             std::this_thread::sleep_for(std::chrono::milliseconds(20));
-            lastVs = 0;
+            nextTick = clock::now();
             continue;
         }
 
-        int64_t vs = 0;
-        {
-            std::unique_lock<std::mutex> l(_vsLock);
-            bool got = _vsCv.wait_for(l, std::chrono::milliseconds(34), [&]() {
-                return _vsCount != seen || !_running.load(std::memory_order_relaxed);
-            });
-            if (got) {
-                seen = _vsCount;
-                vs = _vsTime;
-            }
+        // Steady monotonic 60 Hz pacemaker decoupled from main-thread CADisplayLink:
+        // stays rock-solid through ProMotion 120/80/60 Hz transitions, screen rotations,
+        // and SwiftUI companion re-layouts without ever starving the audio ring buffer.
+        auto now = clock::now();
+        if (now < nextTick) {
+            std::this_thread::sleep_until(nextTick);
+            if (!_running.load(std::memory_order_acquire)) break;
+        } else if (now - nextTick > kFramePeriod * 4) {
+            nextTick = now;
         }
-        if (!_running.load(std::memory_order_acquire)) break;
-
-        if (vs > 0) {
-            int64_t period = lastVs ? (vs - lastVs) : kFrameNs;
-            lastVs = vs;
-            if (period < 4000000 || period > 50000000) period = kFrameNs;
-            acc += period;
-            if (acc < kFrameNs - 2000000) continue;  // 120 Hz display: run every other vsync
-            acc -= kFrameNs;
-            if (acc > kFrameNs) acc = 0;
-        }
+        nextTick += kFramePeriod;
 
         auto t0 = clock::now();
         auto elapsedMs = [&](clock::time_point a) {
             return std::chrono::duration<double, std::milli>(clock::now() - a).count();
         };
 
-        // Keep the audio ring around two frames deep by stretching each frame slightly.
+        // Target ~4 frames (67 ms) in the ring buffer to absorb Bluetooth/AirPods IO bursts.
+        // Keep exact 0.0% pitch inside a generous +-600-frame deadband; outside it, nudge gently (+-0.25% max).
         int n = kFramesPerTick;
         int64_t fill = _audioRing.availableFrames();
-        int64_t adj = (kFramesPerTick * 2 - fill) / 64;
-        n += static_cast<int>(std::clamp<int64_t>(adj, -8, 8));
+        int64_t err = kFramesPerTick * 4 - fill;
+        if (err > 600) {
+            n += static_cast<int>(std::min<int64_t>(2, (err - 600) / 300 + 1));
+        } else if (err < -600) {
+            n -= static_cast<int>(std::min<int64_t>(2, (-err - 600) / 300 + 1));
+        }
 
         {
             std::lock_guard<std::mutex> g(_engineLock);
             if (!_engine) continue;
 
-            if (_engine->fastForward()) {
+            const bool ff = _engine->fastForward();
+            if (ff) {
                 const int speed = std::max(1, _engine->fastForwardSpeed());
-                const double availHidden = std::max(0.0, 13.5 - frameMs);
-                const int budgetExtra = static_cast<int>(availHidden / std::max(0.5, hiddenMs));
+                // Never starve audio during heavy FF scenes (e.g. Millennial Fair): if the ring
+                // dips below 2 frames, run just 1 visible frame this tick to refill cleanly.
+                const double kBudgetMs = 11.5;
+                const double availHidden = (fill < kFramesPerTick * 2) ? 0.0 : std::max(0.0, kBudgetMs - frameMs);
+                const int budgetExtra = static_cast<int>(availHidden / std::max(0.6, hiddenMs));
                 const int plannedExtra = std::clamp(std::min(speed - 1, budgetExtra), 0, speed - 1);
                 _engine->setApuClockScale(1.0 / static_cast<double>(1 + plannedExtra));
-                for (int extra = 0; extra < plannedExtra && elapsedMs(t0) + hiddenMs + frameMs < 13.5; extra++) {
+                for (int extra = 0; extra < plannedExtra && elapsedMs(t0) + hiddenMs + frameMs < kBudgetMs; extra++) {
                     auto h0 = clock::now();
                     [self stepTouchNavLocked];
                     [self syncButtonsLocked];
@@ -972,6 +968,10 @@ NSString *ns(const std::string &s) { return [NSString stringWithUTF8String:s.c_s
             [self syncButtonsLocked];
             _engine->runFrame(true);
             frameMs = frameMs * 0.8 + elapsedMs(f0) * 0.2;
+
+            if (ff) {
+                _engine->setApuClockScale(1.0);
+            }
 
             _engine->audio(samples.data(), n);
             _audioRing.push(samples.data(), static_cast<size_t>(n));

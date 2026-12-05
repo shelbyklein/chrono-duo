@@ -38,6 +38,46 @@ targets:
         ITSAppUsesNonExemptEncryption: false
         UIFileSharingEnabled: true
         LSSupportsOpeningDocumentsInPlace: true
+        CFBundleDocumentTypes:
+          - CFBundleTypeName: SNES ROM
+            CFBundleTypeRole: Viewer
+            LSHandlerRank: Alternate
+            LSItemContentTypes:
+              - com.shelbyklein.snes-sfc
+              - com.shelbyklein.snes-smc
+          - CFBundleTypeName: SNES Battery Save
+            CFBundleTypeRole: Viewer
+            LSHandlerRank: Alternate
+            LSItemContentTypes:
+              - com.shelbyklein.snes-srm
+        UTImportedTypeDeclarations:
+          - UTTypeIdentifier: com.shelbyklein.snes-sfc
+            UTTypeDescription: Super Nintendo ROM (SFC)
+            UTTypeConformsTo:
+              - public.data
+              - public.content
+            UTTypeTagSpecification:
+              public.filename-extension:
+                - sfc
+                - SFC
+          - UTTypeIdentifier: com.shelbyklein.snes-smc
+            UTTypeDescription: Super Nintendo ROM (SMC)
+            UTTypeConformsTo:
+              - public.data
+              - public.content
+            UTTypeTagSpecification:
+              public.filename-extension:
+                - smc
+                - SMC
+          - UTTypeIdentifier: com.shelbyklein.snes-srm
+            UTTypeDescription: Super Nintendo Battery Save (SRM)
+            UTTypeConformsTo:
+              - public.data
+              - public.content
+            UTTypeTagSpecification:
+              public.filename-extension:
+                - srm
+                - SRM
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.shelbyklein.chronoduo
@@ -48,7 +88,7 @@ targets:
         CLANG_CXX_LIBRARY: libc++
         SWIFT_OBJC_BRIDGING_HEADER: ChronoDuo/Bridging-Header.h
         MARKETING_VERSION: "1.0"
-        CURRENT_PROJECT_VERSION: "1"
+        CURRENT_PROJECT_VERSION: "3"
         TARGETED_DEVICE_FAMILY: "1,2"
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
         HEADER_SEARCH_PATHS:

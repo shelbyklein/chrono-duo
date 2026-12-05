@@ -357,13 +357,25 @@ final class EmulatorSession {
             }
             return
         }
-        // A .sfc / .smc copied into the app's folder in Files.
+        // A .sfc / .smc / .zip copied into the app's folder in Files.
         if let items = try? FileManager.default.contentsOfDirectory(at: documentsDir, includingPropertiesForKeys: nil),
-           let candidate = items.first(where: { ["sfc", "smc"].contains($0.pathExtension.lowercased()) }) {
-            if CTEngineBridge.checkROM(atPath: candidate.path) == .ok {
+           let candidate = items.first(where: { ["sfc", "smc", "zip"].contains($0.pathExtension.lowercased()) }) {
+            if candidate.pathExtension.lowercased() == "zip" {
+                _ = importAndStartROM(from: candidate)
+            } else if CTEngineBridge.checkROM(atPath: candidate.path) == .ok {
                 try? FileManager.default.copyItem(at: candidate, to: storedRomURL)
                 _ = startWithROM(at: storedRomURL)
             }
+        }
+    }
+
+    /// Handles files opened via "Open in Chrono Duo" / Share Sheet from Files.app.
+    func handleIncomingURL(_ url: URL) {
+        let ext = url.pathExtension.lowercased()
+        if ext == "srm" {
+            importBatterySave(from: url)
+        } else {
+            importAndStartROM(from: url)
         }
     }
 
@@ -373,12 +385,30 @@ final class EmulatorSession {
         defer { if accessed { pickedURL.stopAccessingSecurityScopedResource() } }
         ensureDirectories()
 
-        let tmp = FileManager.default.temporaryDirectory.appendingPathComponent("rom-check.bin")
+        let rawData: Data
         do {
-            let data = try Data(contentsOf: pickedURL)
-            try data.write(to: tmp, options: .atomic)
+            rawData = try Data(contentsOf: pickedURL)
         } catch {
             romError = "Could not read that file (\(error.localizedDescription))."
+            return false
+        }
+
+        let romData: Data
+        if ZipRomExtractor.isZip(rawData) {
+            guard let extracted = ZipRomExtractor.extractSNESRom(from: rawData) else {
+                romError = "No .sfc or .smc ROM was found inside that ZIP archive."
+                return false
+            }
+            romData = extracted
+        } else {
+            romData = rawData
+        }
+
+        let tmp = FileManager.default.temporaryDirectory.appendingPathComponent("rom-check.bin")
+        do {
+            try romData.write(to: tmp, options: .atomic)
+        } catch {
+            romError = "Could not inspect that ROM (\(error.localizedDescription))."
             return false
         }
         defer { try? FileManager.default.removeItem(at: tmp) }
@@ -451,7 +481,12 @@ final class EmulatorSession {
     }
 
     func handleScenePhase(_ phase: ScenePhase) {
-        guard isRunning else { return }
+        if !isRunning {
+            if phase == .active {
+                attemptAutoStart()
+            }
+            return
+        }
         switch phase {
         case .active:
             setPaused(false)

@@ -585,35 +585,29 @@ void dsp_write(Dsp* dsp, uint8_t adr, uint8_t val) {
 }
 
 void dsp_getSamples(Dsp* dsp, int16_t* sampleData, int samplesPerFrame) {
-  // Resample one real-time frame of DSP audio (32040 / 60 = 534 samples NTSC) continuously.
+  // Resample one real-time frame of DSP audio (32040 / 60 = 534 samples NTSC) at exact constant pitch.
   const double nominal = dsp->apu->snes->palTiming ? 640.8 : 534.0;
   double avail = (double)dsp->sampleOffset - dsp->sampleRead;
 
-  // Resync after reset, state load, or a large muted burst (e.g. song upload during fast-forward).
-  if(avail < 0.0 || avail > nominal * 3.0) {
-    dsp->sampleRead = (double)dsp->sampleOffset - nominal - 1.0;
+  // Resync after reset, state load, or a muted song-upload burst without bending pitch.
+  if(avail < 0.0 || avail > nominal * 2.5) {
+    dsp->sampleRead = (double)dsp->sampleOffset - nominal;
     if(dsp->sampleRead < 0.0) dsp->sampleRead = 0.0;
     avail = (double)dsp->sampleOffset - dsp->sampleRead;
   }
 
-  // Top up the APU if fewer than a full real-time frame of DSP samples was generated
-  // (for example when a fast-forward tick finishes fewer frames than planned within frame budget).
-  if(avail < nominal + 1.0) {
-    int missing = (int)(nominal + 1.0 - avail) + 1;
-    apu_runCycles(dsp->apu, missing * 32);
-    avail = (double)dsp->sampleOffset - dsp->sampleRead;
+  // Only top up if a genuinely short tick (e.g. FF budget exit) produced less than one full frame.
+  // Normal 1x frames produce 534.0 samples, so this never triggers during standard gameplay.
+  if(avail < nominal - 0.5) {
+    int missing = (int)(nominal - avail + 0.5);
+    if(missing > 0) {
+      apu_runCycles(dsp->apu, missing * 32);
+      avail = (double)dsp->sampleOffset - dsp->sampleRead;
+    }
   }
 
-  // Gently absorb small handshake bursts without audible pitch wobble.
-  double wanted = nominal;
-  double excess = avail - (nominal + 1.0);
-  if(excess > 1.0) {
-    double trim = excess * 0.12;
-    if(trim > 16.0) trim = 16.0;
-    wanted += trim;
-  }
-
-  const double adder = wanted / (double)samplesPerFrame;
+  // Always step at exact nominal rate (zero pitch warping on room/menu transitions).
+  const double adder = nominal / (double)samplesPerFrame;
   double location = dsp->sampleRead;
   for(int i = 0; i < samplesPerFrame; i++) {
     uint64_t i0 = (uint64_t)location;

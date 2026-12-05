@@ -275,7 +275,6 @@ uint8_t snes_readBBus(Snes* snes, uint8_t adr) {
   }
   if(adr < 0x80) {
     snes_catchupApu(snes); // catch up the apu before reading
-    if(snes->apuClockScale > 0.0 && snes->apuClockScale != 1.0) snes->apuSyncCycles = 4096;
     return snes->apu->outPorts[adr & 0x3];
   }
   if(adr == 0x80) {
@@ -293,7 +292,6 @@ void snes_writeBBus(Snes* snes, uint8_t adr, uint8_t val) {
   }
   if(adr < 0x80) {
     snes_catchupApu(snes); // catch up the apu before writing
-    if(snes->apuClockScale > 0.0 && snes->apuClockScale != 1.0) snes->apuSyncCycles = 4096;
     snes->apu->inPorts[adr & 0x3] = val;
     return;
   }
